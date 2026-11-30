@@ -1,0 +1,70 @@
+# Roadmap
+
+Each item is meant to be done on its own, and comes with tests.
+Effort: `S` an evening, `M` a weekend, `L` several sessions.
+
+## Done (v0.1)
+
+- [x] Spheres and capsules as signed distance fields, smooth blending, left/right mirroring
+- [x] Surface nets mesher with gradient normals
+- [x] Binary glTF export
+- [x] Immutable character model, JSON files with validation, autosave in the browser
+- [x] Editing session with undo/redo and live previews
+- [x] 3D view: orbit camera, click to select, drag handles with a gizmo
+- [x] Side panel: list of parts, exact values, sliders, mirror toggle
+
+## 1. Modeling
+
+- [ ] `S` Duplicate a part
+- [ ] `S` Reorder parts (the order decides how blends stack up)
+- [ ] `S` Hide and lock parts
+- [ ] `M` More shapes: ellipsoid, rounded box, torus
+- [ ] `M` Tapered capsule (a different radius at each end), for limbs and fingers
+- [ ] `M` Carving parts, subtracted with a smooth difference (eye sockets, mouths)
+- [ ] `M` A color per part, blended into vertex colors and exported to glTF
+
+## 2. Mesh quality and speed
+
+- [ ] `M` Mesh in a Web Worker, so the interface never freezes
+- [ ] `M` Evaluate only near the surface (narrow band, or an octree), for higher detail at the same cost
+- [ ] `M` Bound each part's influence, so that a sample only evaluates the parts nearby
+- [ ] `M` Smooth the mesh (Taubin), and reduce its triangle count
+- [ ] `L` Dual contouring, to keep sharp edges
+
+## 3. Rigging
+
+- [ ] `L` Generate a skeleton from the parts (capsules become bones, linked by proximity)
+- [ ] `M` Edit the joints in the 3D view
+- [ ] `M` Skin weights from each bone's distance field
+- [ ] `M` Pose mode: rotate bones, deform the mesh
+- [ ] `M` Export the skin to glTF (joints, weights, inverse bind matrices)
+
+## 4. Animation
+
+- [ ] `L` A keyframe timeline, with interpolated rotations
+- [ ] `M` Procedural presets: idle, walk, wave
+- [ ] `M` Export animations to glTF
+
+## 5. Editor
+
+- [ ] `S` A help panel with every shortcut
+- [ ] `M` Rotate and scale capsules with the gizmo
+- [ ] `M` Select several parts, copy and paste them
+- [ ] `M` Edit in symmetry: dragging one side moves the other
+- [ ] `M` Touch support (pinch to zoom, two-finger orbit)
+- [ ] `S` Dark theme
+
+## 6. Files and sharing
+
+- [ ] `S` Clear error messages for broken files, with the faulty field highlighted
+- [ ] `M` Share a character through a link (compressed JSON in the URL)
+- [ ] `S` Export a PNG preview
+- [ ] `M` Export to OBJ and STL (for 3D printing)
+- [ ] `M` Migrate older file versions as the format evolves
+
+## 7. Quality
+
+- [ ] `S` Continuous integration: type-check, tests and build on every push
+- [ ] `M` End-to-end tests of the interface (Playwright)
+- [ ] `S` Validate exported files with the Khronos glTF validator in the tests
+- [ ] `S` Mesher benchmarks, to track speed over time

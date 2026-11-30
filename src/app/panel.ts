@@ -1,0 +1,166 @@
+import type { Part, PartPatch, Shape } from '../core/character';
+import type { Editor } from '../core/editor';
+import { handlesOf, moveHandle } from '../core/handles';
+import type { Vec3 } from '../core/vec3';
+
+/** Keeps one input in step with the selected part. */
+interface Binding {
+  input: HTMLInputElement;
+  read(part: Part): string | boolean;
+  /** Shown next to a slider. */
+  output?: HTMLOutputElement;
+}
+
+const LABELS: Record<Shape['kind'], string> = { sphere: 'Sphere', capsule: 'Capsule' };
+
+/** The side panel: the character's name, its list of parts, and the properties of the selected part. */
+export class Panel {
+  private readonly editor: Editor;
+  private readonly nameInput: HTMLInputElement;
+  private readonly list: HTMLUListElement;
+  private readonly properties: HTMLElement;
+  private bindings: Binding[] = [];
+  /** The part (and kind) the property form was built for: undefined until the first render. */
+  private builtFor: string | null | undefined;
+
+  constructor(root: HTMLElement, editor: Editor) {
+    this.editor = editor;
+    this.nameInput = el('input', { type: 'text', id: 'character-name', spellcheck: false });
+    this.nameInput.addEventListener('change', () => {
+      const name = this.nameInput.value.trim() || 'Untitled';
+      this.editor.apply({ ...this.editor.character, name });
+    });
+    this.list = el('ul', { className: 'parts' });
+    this.properties = el('section', { className: 'properties' });
+    root.append(
+      el('label', { className: 'field', htmlFor: 'character-name' }, el('span', {}, 'Character'), this.nameInput),
+      el('h2', {}, 'Parts'),
+      this.list,
+      el('h2', {}, 'Selected part'),
+      this.properties,
+    );
+  }
+
+  render(): void {
+    const { character, selectedId, selectedPart } = this.editor;
+    if (document.activeElement !== this.nameInput) this.nameInput.value = character.name;
+
+    this.list.replaceChildren(
+      ...character.parts.map((part) => {
+        const button = el(
+          'button',
+          { type: 'button' },
+          el('span', { className: 'part-name' }, part.name),
+          el('span', { className: 'kind' }, LABELS[part.shape.kind]),
+          ...(part.mirror ? [el('span', { className: 'tag', title: 'Mirrored left/right' }, '⇋')] : []),
+        );
+        button.setAttribute('aria-selected', String(part.id === selectedId));
+        button.addEventListener('click', () => this.editor.select(part.id));
+        return el('li', {}, button);
+      }),
+    );
+
+    const key = selectedPart ? `${selectedPart.id}:${selectedPart.shape.kind}` : null;
+    if (key !== this.builtFor) {
+      this.buildProperties(selectedPart);
+      this.builtFor = key;
+    }
+    if (selectedPart) {
+      for (const binding of this.bindings) {
+        const value = binding.read(selectedPart);
+        if (binding.output) binding.output.value = String(value);
+        if (binding.input === document.activeElement) continue; // don't fight the user's typing or dragging
+        if (typeof value === 'boolean') binding.input.checked = value;
+        else binding.input.value = value;
+      }
+    }
+  }
+
+  private buildProperties(part: Part | null): void {
+    this.bindings = [];
+    if (!part) {
+      this.properties.replaceChildren(el('p', { className: 'hint' }, 'Click the model or a part in the list to edit it.'));
+      return;
+    }
+    const fields: HTMLElement[] = [this.textField('Name', (p) => p.name, (name) => ({ name }))];
+    if (part.shape.kind === 'sphere') {
+      fields.push(this.pointField('Center', 'center'));
+    } else {
+      fields.push(this.pointField('End A', 'a'), this.pointField('End B', 'b'));
+    }
+    fields.push(
+      this.sliderField('Radius', 0.02, 0.8, (p) => p.shape.radius, (p, radius) => ({ shape: { ...p.shape, radius } })),
+      this.sliderField('Blend', 0, 0.4, (p) => p.blend, (_, blend) => ({ blend })),
+      this.checkboxField('Mirror left/right', (p) => p.mirror, (mirror) => ({ mirror })),
+    );
+    this.properties.replaceChildren(...fields);
+  }
+
+  private textField(label: string, read: (p: Part) => string, patch: (value: string) => PartPatch): HTMLElement {
+    const input = el('input', { type: 'text', spellcheck: false });
+    input.addEventListener('change', () => this.editor.updateSelected(patch(input.value)));
+    this.bindings.push({ input, read });
+    return el('label', { className: 'field' }, el('span', {}, label), input);
+  }
+
+  /** Three number inputs for one point of the shape; editing them moves the matching handle. */
+  private pointField(label: string, key: 'center' | 'a' | 'b'): HTMLElement {
+    const inputs = [0, 1, 2].map((axis) => {
+      const input = el('input', { type: 'number', step: '0.01', title: 'xyz'[axis] });
+      this.bindings.push({ input, read: (p) => format((handlesOf(p.shape)[key] as Vec3)[axis]) });
+      return input;
+    });
+    const commit = () => {
+      const part = this.editor.selectedPart;
+      const point = inputs.map((input) => Number(input.value));
+      if (!part || point.some((n) => !Number.isFinite(n))) return;
+      this.editor.updateSelected({ shape: moveHandle(part.shape, key, point as Vec3) });
+    };
+    for (const input of inputs) input.addEventListener('change', commit);
+    return el('div', { className: 'field' }, el('span', {}, label), el('div', { className: 'point' }, ...inputs));
+  }
+
+  /** A slider previews while it is dragged, and records one step when released. */
+  private sliderField(
+    label: string,
+    min: number,
+    max: number,
+    read: (p: Part) => number,
+    patch: (p: Part, value: number) => PartPatch,
+  ): HTMLElement {
+    const input = el('input', { type: 'range', min: String(min), max: String(max), step: '0.005' });
+    const output = el('output');
+    const apply = (preview: boolean) => {
+      const part = this.editor.selectedPart;
+      if (part) this.editor.updateSelected(patch(part, Number(input.value)), preview);
+    };
+    input.addEventListener('input', () => apply(true));
+    input.addEventListener('change', () => {
+      apply(true);
+      this.editor.commitPreview();
+    });
+    this.bindings.push({ input, output, read: (p) => format(read(p)) });
+    return el('label', { className: 'field' }, el('span', {}, label), el('div', { className: 'slider' }, input, output));
+  }
+
+  private checkboxField(label: string, read: (p: Part) => boolean, patch: (value: boolean) => PartPatch): HTMLElement {
+    const input = el('input', { type: 'checkbox' });
+    input.addEventListener('change', () => this.editor.updateSelected(patch(input.checked)));
+    this.bindings.push({ input, read });
+    return el('label', { className: 'check' }, input, el('span', {}, label));
+  }
+}
+
+function format(n: number): string {
+  return String(Math.round(n * 1000) / 1000);
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Partial<HTMLElementTagNameMap[K]> = {},
+  ...children: (Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}

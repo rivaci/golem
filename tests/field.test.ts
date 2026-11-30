@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import { addPart, createCharacter, updatePart, type Character, type Shape } from '../src/core/character';
+import { compileField, partAt } from '../src/core/field';
+import { sdSphere } from '../src/core/sdf';
+
+function withShapes(...shapes: { shape: Shape; blend?: number; mirror?: boolean }[]): Character {
+  let c = createCharacter();
+  for (const { shape, blend = 0, mirror = false } of shapes) {
+    const added = addPart(c, shape.kind);
+    c = updatePart(added.character, added.id, { shape, blend, mirror });
+  }
+  return c;
+}
+
+describe('compileField', () => {
+  it('is empty for a character without parts', () => {
+    const { field, bounds } = compileField(createCharacter());
+    expect(bounds).toBeNull();
+    expect(field(0, 0, 0)).toBe(Infinity);
+  });
+
+  it('is the distance to the shape for a single part', () => {
+    const { field, bounds } = compileField(withShapes({ shape: { kind: 'sphere', center: [1, 2, 3], radius: 0.5 } }));
+    expect(field(1, 2, 4)).toBeCloseTo(sdSphere(1, 2, 4, [1, 2, 3], 0.5));
+    expect(bounds).toEqual({ min: [0.5, 1.5, 2.5], max: [1.5, 2.5, 3.5] });
+  });
+
+  it('adds the mirrored copy of a mirrored part', () => {
+    const { field, bounds } = compileField(
+      withShapes({ shape: { kind: 'sphere', center: [1, 0, 0], radius: 0.5 }, mirror: true }),
+    );
+    expect(field(-1, 0, 0)).toBeCloseTo(-0.5);
+    expect(bounds?.min[0]).toBeCloseTo(-1.5);
+  });
+
+  it('does not double a mirrored part that sits on the mirror plane', () => {
+    const { field } = compileField(
+      withShapes({ shape: { kind: 'sphere', center: [0, 0, 0], radius: 1 }, mirror: true, blend: 0.4 }),
+    );
+    expect(field(1, 0, 0)).toBeCloseTo(0);
+  });
+
+  it('fills the gap between two blended parts', () => {
+    const spheres = (blend: number) =>
+      compileField(
+        withShapes(
+          { shape: { kind: 'sphere', center: [-0.55, 0, 0], radius: 0.5 } },
+          { shape: { kind: 'sphere', center: [0.55, 0, 0], radius: 0.5 }, blend },
+        ),
+      ).field;
+    expect(spheres(0)(0, 0, 0)).toBeGreaterThan(0);
+    expect(spheres(0.3)(0, 0, 0)).toBeLessThan(0);
+  });
+
+  it('makes room in its bounds for the bulge of a blend', () => {
+    const { bounds } = compileField(withShapes({ shape: { kind: 'sphere', center: [0, 0, 0], radius: 1 }, blend: 0.4 }));
+    expect(bounds?.max[0]).toBeCloseTo(1.1);
+  });
+});
+
+describe('partAt', () => {
+  const c = withShapes(
+    { shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } },
+    { shape: { kind: 'capsule', a: [1, 0, 0], b: [2, 0, 0], radius: 0.2 }, mirror: true },
+  );
+
+  it('finds the part whose surface is closest', () => {
+    expect(partAt(c, [0, 0.5, 0])).toBe('part-1');
+    expect(partAt(c, [1.5, 0.2, 0])).toBe('part-2');
+  });
+
+  it('finds the original part from a point on its mirrored copy', () => {
+    expect(partAt(c, [-1.5, 0.2, 0])).toBe('part-2');
+  });
+
+  it('finds nothing in an empty character', () => {
+    expect(partAt(createCharacter(), [0, 0, 0])).toBeNull();
+  });
+});

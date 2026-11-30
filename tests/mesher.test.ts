@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { createCharacter, starterCharacter } from '../src/core/character';
+import type { Box, ScalarField } from '../src/core/field';
+import { meshCharacter, polygonize } from '../src/core/mesher';
+import { sdCapsule, sdSphere } from '../src/core/sdf';
+import { isClosed, pieceCount, triangleCount, volume } from './helpers';
+
+const unitSphere: ScalarField = (x, y, z) => sdSphere(x, y, z, [0, 0, 0], 1);
+const unitBox: Box = { min: [-1, -1, -1], max: [1, 1, 1] };
+
+describe('polygonize', () => {
+  const resolution = 40;
+  const mesh = polygonize(unitSphere, unitBox, resolution);
+  const cell = 2 / resolution;
+
+  it('puts every vertex on the surface, within one grid cell', () => {
+    for (let v = 0; v < mesh.positions.length; v += 3) {
+      const r = Math.hypot(mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]);
+      expect(Math.abs(r - 1)).toBeLessThan(cell);
+    }
+  });
+
+  it('builds a closed, consistently oriented surface', () => {
+    expect(triangleCount(mesh)).toBeGreaterThan(1000);
+    expect(isClosed(mesh)).toBe(true);
+  });
+
+  it('faces outwards, with outward normals', () => {
+    expect(volume(mesh)).toBeGreaterThan(0);
+    for (let v = 0; v < mesh.positions.length; v += 3) {
+      const r = Math.hypot(mesh.positions[v], mesh.positions[v + 1], mesh.positions[v + 2]);
+      const dot =
+        (mesh.normals[v] * mesh.positions[v] +
+          mesh.normals[v + 1] * mesh.positions[v + 1] +
+          mesh.normals[v + 2] * mesh.positions[v + 2]) /
+        r;
+      expect(dot).toBeGreaterThan(0.99);
+    }
+  });
+
+  it('encloses the volume of the sphere', () => {
+    expect(volume(mesh) / ((4 / 3) * Math.PI)).toBeCloseTo(1, 1);
+  });
+
+  it('encloses the volume of a capsule', () => {
+    const capsule: ScalarField = (x, y, z) => sdCapsule(x, y, z, [0, -0.5, 0], [0, 0.5, 0], 0.4);
+    const m = polygonize(capsule, { min: [-0.4, -0.9, -0.4], max: [0.4, 0.9, 0.4] }, 48);
+    const expected = Math.PI * 0.4 ** 2 * 1 + (4 / 3) * Math.PI * 0.4 ** 3;
+    expect(isClosed(m)).toBe(true);
+    expect(volume(m) / expected).toBeCloseTo(1, 1);
+  });
+
+  it('keeps separate shapes separate', () => {
+    const two: ScalarField = (x, y, z) =>
+      Math.min(sdSphere(x, y, z, [-1, 0, 0], 0.5), sdSphere(x, y, z, [1, 0, 0], 0.5));
+    const m = polygonize(two, { min: [-1.5, -0.5, -0.5], max: [1.5, 0.5, 0.5] }, 60);
+    expect(pieceCount(m)).toBe(2);
+    expect(isClosed(m)).toBe(true);
+  });
+
+  it('gets finer as the resolution grows', () => {
+    const coarse = polygonize(unitSphere, unitBox, 16);
+    const fine = polygonize(unitSphere, unitBox, 64);
+    expect(triangleCount(fine)).toBeGreaterThan(4 * triangleCount(coarse));
+  });
+
+  it('returns an empty mesh for a flat box', () => {
+    expect(polygonize(unitSphere, { min: [0, 0, 0], max: [0, 0, 0] }, 32).positions.length).toBe(0);
+  });
+});
+
+describe('meshCharacter', () => {
+  it('returns an empty mesh for a character without parts', () => {
+    const m = meshCharacter(createCharacter(), 48);
+    expect(m.positions.length).toBe(0);
+    expect(m.indices.length).toBe(0);
+  });
+
+  it('meshes the starter golem as a single closed piece', () => {
+    const m = meshCharacter(starterCharacter(), 64);
+    const vertexCount = m.positions.length / 3;
+    expect(vertexCount).toBeGreaterThan(1000);
+    expect(Math.max(...m.indices)).toBeLessThan(vertexCount);
+    expect(pieceCount(m)).toBe(1);
+    expect(volume(m)).toBeGreaterThan(0);
+  });
+});

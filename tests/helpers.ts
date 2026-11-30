@@ -1,0 +1,55 @@
+import type { Mesh } from '../src/core/mesher';
+
+export function triangleCount(mesh: Mesh): number {
+  return mesh.indices.length / 3;
+}
+
+/**
+ * True when the mesh is closed and consistently oriented: every edge is shared by exactly
+ * two triangles, which run along it in opposite directions.
+ */
+export function isClosed(mesh: Mesh): boolean {
+  const directed = new Set<string>();
+  const { indices } = mesh;
+  for (let t = 0; t < indices.length; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const key = `${indices[t + e]}>${indices[t + ((e + 1) % 3)]}`;
+      if (directed.has(key)) return false;
+      directed.add(key);
+    }
+  }
+  for (const key of directed) {
+    const [from, to] = key.split('>');
+    if (!directed.has(`${to}>${from}`)) return false;
+  }
+  return true;
+}
+
+/** The enclosed volume, positive when the triangles face outwards. */
+export function volume(mesh: Mesh): number {
+  const { positions: p, indices } = mesh;
+  let sum = 0;
+  for (let t = 0; t < indices.length; t += 3) {
+    const [a, b, c] = [3 * indices[t], 3 * indices[t + 1], 3 * indices[t + 2]];
+    // a · (b × c)
+    sum +=
+      p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) +
+      p[a + 1] * (p[b + 2] * p[c] - p[b] * p[c + 2]) +
+      p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+  }
+  return sum / 6;
+}
+
+/** The number of separate pieces in the mesh. */
+export function pieceCount(mesh: Mesh): number {
+  const parent = Array.from({ length: mesh.positions.length / 3 }, (_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let t = 0; t < mesh.indices.length; t += 3) {
+    const root = find(mesh.indices[t]);
+    parent[find(mesh.indices[t + 1])] = root;
+    parent[find(mesh.indices[t + 2])] = root;
+  }
+  const used = new Set<number>();
+  for (const i of mesh.indices) used.add(find(i));
+  return used.size;
+}

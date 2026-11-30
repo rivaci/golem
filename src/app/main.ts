@@ -1,0 +1,216 @@
+import './style.css';
+import {
+  createCharacter,
+  parseCharacter,
+  serializeCharacter,
+  starterCharacter,
+  type Character,
+} from '../core/character';
+import { Editor } from '../core/editor';
+import { partAt } from '../core/field';
+import { exportGlb } from '../core/gltf';
+import { moveHandle } from '../core/handles';
+import { meshCharacter, type Mesh } from '../core/mesher';
+import { Panel } from './panel';
+import { Viewport } from './viewport';
+
+const STORAGE_KEY = 'golem.character';
+/** Mesh detail while a slider or a handle is being dragged, so that the preview keeps up. */
+const DRAG_RESOLUTION = 40;
+
+const $ = <T extends HTMLElement>(selector: string) => document.querySelector(selector) as T;
+
+const editor = new Editor(restore() ?? starterCharacter());
+const resolutionSelect = $<HTMLSelectElement>('#resolution');
+const fileInput = $<HTMLInputElement>('#file-input');
+const statusBar = $<HTMLElement>('#status');
+const emptyHint = $<HTMLElement>('#empty-hint');
+
+const viewport = new Viewport($('#viewport'), {
+  onPick: (point) => editor.select(point ? partAt(editor.character, point) : null),
+  onHandleMove: (key, position) => {
+    const part = editor.selectedPart;
+    if (part) editor.updateSelected({ shape: moveHandle(part.shape, key, position) }, true);
+  },
+  onHandleRelease: () => editor.commitPreview(),
+});
+const panel = new Panel($('#panel'), editor);
+
+// ── Meshing ──────────────────────────────────────────────────────────────────────────────
+
+let meshed: { character: Character; resolution: number; mesh: Mesh; ms: number } | null = null;
+let remeshQueued = false;
+
+function fullResolution(): number {
+  return Number(resolutionSelect.value);
+}
+
+function scheduleRemesh(): void {
+  if (remeshQueued) return;
+  remeshQueued = true;
+  requestAnimationFrame(() => {
+    remeshQueued = false;
+    const character = editor.character;
+    const resolution = editor.isPreviewing ? Math.min(DRAG_RESOLUTION, fullResolution()) : fullResolution();
+    if (meshed && meshed.character === character && meshed.resolution === resolution) return;
+    const start = performance.now();
+    const mesh = meshCharacter(character, resolution);
+    meshed = { character, resolution, mesh, ms: performance.now() - start };
+    viewport.setMesh(mesh);
+    showStats();
+  });
+}
+
+/** The mesh at full detail, for export. */
+function finalMesh(): Mesh {
+  const resolution = fullResolution();
+  if (meshed && meshed.character === editor.character && meshed.resolution === resolution) return meshed.mesh;
+  return meshCharacter(editor.character, resolution);
+}
+
+// ── Status bar ───────────────────────────────────────────────────────────────────────────
+
+let messageTimer = 0;
+
+function showStats(): void {
+  if (messageTimer || !meshed) return;
+  const { character, mesh, ms } = meshed;
+  statusBar.className = '';
+  statusBar.textContent = [
+    plural(character.parts.length, 'part'),
+    plural(mesh.positions.length / 3, 'vertex', 'vertices'),
+    plural(mesh.indices.length / 3, 'triangle'),
+    `meshed in ${Math.round(ms)} ms`,
+  ].join(' · ');
+}
+
+function showMessage(text: string, isError = false): void {
+  clearTimeout(messageTimer);
+  statusBar.className = isError ? 'error' : '';
+  statusBar.textContent = text;
+  messageTimer = window.setTimeout(() => {
+    messageTimer = 0;
+    showStats();
+  }, 4000);
+}
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+}
+
+// ── Saving ───────────────────────────────────────────────────────────────────────────────
+
+let lastSaved: Character | null = null;
+
+function autosave(): void {
+  if (editor.isPreviewing || editor.character === lastSaved) return;
+  lastSaved = editor.character;
+  try {
+    localStorage.setItem(STORAGE_KEY, serializeCharacter(editor.character));
+  } catch {
+    // Storage can be full or disabled; the editor works without it.
+  }
+}
+
+function restore(): Character | null {
+  try {
+    const json = localStorage.getItem(STORAGE_KEY);
+    return json ? parseCharacter(json) : null;
+  } catch {
+    return null;
+  }
+}
+
+function download(data: BlobPart, filename: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const link = Object.assign(document.createElement('a'), { href: url, download: filename });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function fileName(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'character'
+  );
+}
+
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files?.[0];
+  fileInput.value = '';
+  if (!file) return;
+  try {
+    editor.apply(parseCharacter(await file.text()));
+    showMessage(`Opened ${file.name}.`);
+  } catch (error) {
+    showMessage(`Could not open ${file.name}: ${(error as Error).message}`, true);
+  }
+});
+
+// ── Toolbar and keyboard ─────────────────────────────────────────────────────────────────
+
+const actions: Record<string, () => void> = {
+  'add-sphere': () => editor.addPart('sphere'),
+  'add-capsule': () => editor.addPart('capsule'),
+  delete: () => editor.removeSelected(),
+  undo: () => editor.undo(),
+  redo: () => editor.redo(),
+  new: () => editor.apply(createCharacter()),
+  open: () => fileInput.click(),
+  save: () => {
+    const { character } = editor;
+    download(serializeCharacter(character), `${fileName(character.name)}.golem.json`, 'application/json');
+    showMessage('Saved.');
+  },
+  export: () => {
+    try {
+      const { character } = editor;
+      download(exportGlb(finalMesh(), character.name), `${fileName(character.name)}.glb`, 'model/gltf-binary');
+      showMessage('Exported.');
+    } catch (error) {
+      showMessage((error as Error).message, true);
+    }
+  },
+};
+
+const buttons = new Map<string, HTMLButtonElement>();
+for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-action]')) {
+  const action = button.dataset.action as string;
+  buttons.set(action, button);
+  button.addEventListener('click', () => actions[action]());
+}
+
+resolutionSelect.addEventListener('change', scheduleRemesh);
+
+window.addEventListener('keydown', (event) => {
+  const target = event.target as HTMLElement;
+  if (target.closest('input, select, textarea')) return;
+  const ctrl = event.ctrlKey || event.metaKey;
+  const key = event.key.toLowerCase();
+  if (ctrl && key === 'z' && !event.shiftKey) editor.undo();
+  else if (ctrl && (key === 'y' || (key === 'z' && event.shiftKey))) editor.redo();
+  else if (!ctrl && (event.key === 'Delete' || event.key === 'Backspace')) editor.removeSelected();
+  else if (event.key === 'Escape') editor.select(null);
+  else return;
+  event.preventDefault();
+});
+
+// ── Wiring ───────────────────────────────────────────────────────────────────────────────
+
+function refresh(): void {
+  const { character, selectedPart } = editor;
+  panel.render();
+  viewport.showPart(selectedPart);
+  scheduleRemesh();
+  autosave();
+  buttons.get('undo')!.disabled = !editor.canUndo;
+  buttons.get('redo')!.disabled = !editor.canRedo;
+  buttons.get('delete')!.disabled = selectedPart === null;
+  buttons.get('export')!.disabled = character.parts.length === 0;
+  emptyHint.hidden = character.parts.length > 0;
+}
+
+editor.subscribe(refresh);
+refresh();

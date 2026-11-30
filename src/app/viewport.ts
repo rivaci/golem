@@ -1,0 +1,220 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import type { Part } from '../core/character';
+import { handlesOf, type HandleKey } from '../core/handles';
+import type { Mesh } from '../core/mesher';
+import type { Vec3 } from '../core/vec3';
+
+export interface ViewportEvents {
+  /** The user clicked the surface (at `point`) or the empty background (null). */
+  onPick(point: Vec3 | null): void;
+  /** A handle of the selected part is being dragged. */
+  onHandleMove(key: HandleKey, position: Vec3): void;
+  /** The drag is over. */
+  onHandleRelease(): void;
+}
+
+const ACCENT = 0xc0643b;
+const CLICK_TOLERANCE = 5; // pixels the pointer may move and still count as a click
+const HANDLE_GEOMETRY = new THREE.SphereGeometry(0.03, 16, 12);
+
+/** The 3D view: the character's surface, the selected part's outline and handles, and the camera controls. */
+export class Viewport {
+  private readonly container: HTMLElement;
+  private readonly events: ViewportEvents;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
+  private readonly orbit: OrbitControls;
+  private readonly gizmo: TransformControls;
+  private readonly surface: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private readonly outline: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private readonly handleGroup = new THREE.Group();
+  private readonly handles = new Map<HandleKey, THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>>();
+  private readonly raycaster = new THREE.Raycaster();
+  private activeKey: HandleKey | null = null;
+  private shownPartId: string | null = null;
+  private dragging = false;
+  private pressedAt: { x: number; y: number } | null = null;
+  private renderQueued = false;
+
+  constructor(container: HTMLElement, events: ViewportEvents) {
+    this.container = container;
+    this.events = events;
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.prepend(this.renderer.domElement);
+
+    this.scene.background = new THREE.Color(0xeeebe6);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9c8f80, 1.5));
+    const key = new THREE.DirectionalLight(0xffffff, 2.2);
+    key.position.set(2.5, 4, 3);
+    const rim = new THREE.DirectionalLight(0xffffff, 0.9);
+    rim.position.set(-3, 2, -2.5);
+    this.scene.add(key, rim, new THREE.GridHelper(6, 24, 0xcfc8be, 0xdfdad3));
+
+    this.surface = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshStandardMaterial({ color: 0xb59f86, roughness: 0.85, metalness: 0 }),
+    );
+    this.outline = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({ color: ACCENT, wireframe: true, transparent: true, opacity: 0.3, depthTest: false }),
+    );
+    this.outline.renderOrder = 1;
+    this.outline.visible = false;
+    this.scene.add(this.surface, this.outline, this.handleGroup);
+
+    this.camera.position.set(2.4, 1.7, 3.4);
+    this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
+    this.orbit.target.set(0, 0.95, 0);
+    this.orbit.update();
+    this.orbit.addEventListener('change', () => this.requestRender());
+
+    this.gizmo = new TransformControls(this.camera, this.renderer.domElement);
+    this.gizmo.setSize(0.8);
+    this.gizmo.addEventListener('change', () => this.requestRender());
+    this.gizmo.addEventListener('dragging-changed', (event) => {
+      this.dragging = event.value as boolean;
+      this.orbit.enabled = !this.dragging;
+      if (!this.dragging) this.events.onHandleRelease();
+    });
+    this.gizmo.addEventListener('objectChange', () => {
+      const handle = this.activeKey && this.handles.get(this.activeKey);
+      if (this.activeKey && handle) this.events.onHandleMove(this.activeKey, handle.position.toArray());
+    });
+    this.scene.add(this.gizmo.getHelper());
+
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener('pointerdown', (e) => {
+      // A press on the gizmo is a drag, never a click.
+      this.pressedAt = this.gizmo.axis === null ? { x: e.clientX, y: e.clientY } : null;
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      const start = this.pressedAt;
+      this.pressedAt = null;
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) <= CLICK_TOLERANCE) this.click(e);
+    });
+
+    new ResizeObserver(() => this.resize()).observe(container);
+    this.resize();
+  }
+
+  setMesh(mesh: Mesh): void {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
+    geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    const empty = mesh.indices.length === 0;
+    if (!empty) geometry.computeBoundingSphere();
+    this.surface.geometry.dispose();
+    this.surface.geometry = geometry;
+    this.surface.visible = !empty;
+    this.requestRender();
+  }
+
+  /** Shows the outline and the handles of the selected part, or hides them. */
+  showPart(part: Part | null): void {
+    if (!part) {
+      this.clearHandles();
+      this.shownPartId = null;
+      this.outline.visible = false;
+      this.requestRender();
+      return;
+    }
+    const points = handlesOf(part.shape);
+    const keys = Object.keys(points) as HandleKey[];
+    if (part.id !== this.shownPartId || keys.join() !== [...this.handles.keys()].join()) {
+      this.clearHandles();
+      for (const key of keys) {
+        const handle = new THREE.Mesh(HANDLE_GEOMETRY, new THREE.MeshBasicMaterial({ depthTest: false }));
+        handle.renderOrder = 2;
+        handle.userData.key = key;
+        this.handles.set(key, handle);
+        this.handleGroup.add(handle);
+      }
+      this.shownPartId = part.id;
+      this.activate(keys[0]);
+    }
+    for (const [key, handle] of this.handles) {
+      if (this.dragging && key === this.activeKey) continue; // the gizmo is moving it
+      handle.position.fromArray(points[key] as Vec3);
+    }
+    this.updateOutline(part);
+    this.requestRender();
+  }
+
+  requestRender(): void {
+    if (this.renderQueued) return;
+    this.renderQueued = true;
+    requestAnimationFrame(() => {
+      this.renderQueued = false;
+      this.renderer.render(this.scene, this.camera);
+    });
+  }
+
+  private click(event: PointerEvent): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(pointer, this.camera);
+    const handleHit = this.raycaster.intersectObjects([...this.handles.values()], false)[0];
+    if (handleHit) {
+      this.activate(handleHit.object.userData.key as HandleKey);
+      return;
+    }
+    const surfaceHit = this.surface.visible ? this.raycaster.intersectObject(this.surface, false)[0] : undefined;
+    this.events.onPick(surfaceHit ? surfaceHit.point.toArray() : null);
+  }
+
+  /** Puts the gizmo on one handle and highlights it. */
+  private activate(key: HandleKey): void {
+    this.activeKey = key;
+    for (const [k, handle] of this.handles) handle.material.color.set(k === key ? ACCENT : 0xffffff);
+    const active = this.handles.get(key);
+    if (active) this.gizmo.attach(active);
+    this.requestRender();
+  }
+
+  private clearHandles(): void {
+    this.gizmo.detach();
+    for (const handle of this.handles.values()) handle.material.dispose();
+    this.handleGroup.clear();
+    this.handles.clear();
+    this.activeKey = null;
+  }
+
+  private updateOutline(part: Part): void {
+    const shape = part.shape;
+    this.outline.geometry.dispose();
+    if (shape.kind === 'sphere') {
+      this.outline.geometry = new THREE.SphereGeometry(shape.radius, 24, 16);
+      this.outline.position.fromArray(shape.center);
+      this.outline.quaternion.identity();
+    } else {
+      const a = new THREE.Vector3().fromArray(shape.a);
+      const b = new THREE.Vector3().fromArray(shape.b);
+      const axis = b.clone().sub(a);
+      const length = axis.length();
+      this.outline.geometry = new THREE.CapsuleGeometry(shape.radius, length, 8, 24);
+      this.outline.position.copy(a).add(b).multiplyScalar(0.5);
+      const up = new THREE.Vector3(0, 1, 0);
+      this.outline.quaternion.setFromUnitVectors(up, length > 0 ? axis.divideScalar(length) : up);
+    }
+    this.outline.visible = true;
+  }
+
+  private resize(): void {
+    const width = this.container.clientWidth;
+    const height = this.container.clientHeight;
+    if (width === 0 || height === 0) return;
+    this.renderer.setSize(width, height);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.render(this.scene, this.camera);
+  }
+}

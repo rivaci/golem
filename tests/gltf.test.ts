@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { starterCharacter } from '../src/core/character';
+import { exportGlb } from '../src/core/gltf';
+import { emptyMesh, meshCharacter } from '../src/core/mesher';
+
+/** Splits a .glb file into its header, its JSON and its binary chunk. */
+function readGlb(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const jsonLength = view.getUint32(12, true);
+  const binStart = 20 + jsonLength;
+  const binLength = view.getUint32(binStart, true);
+  return {
+    magic: view.getUint32(0, true),
+    version: view.getUint32(4, true),
+    length: view.getUint32(8, true),
+    jsonLength,
+    jsonType: view.getUint32(16, true),
+    json: JSON.parse(new TextDecoder().decode(bytes.subarray(20, binStart))),
+    binLength,
+    binType: view.getUint32(binStart + 4, true),
+    bin: new DataView(bytes.buffer, bytes.byteOffset + binStart + 8, binLength),
+  };
+}
+
+describe('exportGlb', () => {
+  const mesh = meshCharacter(starterCharacter(), 32);
+  const bytes = exportGlb(mesh, 'Golem');
+  const glb = readGlb(bytes);
+  const vertexCount = mesh.positions.length / 3;
+
+  it('writes a glTF 2.0 binary header and two aligned chunks', () => {
+    expect(glb.magic).toBe(0x46546c67);
+    expect(glb.version).toBe(2);
+    expect(glb.length).toBe(bytes.length);
+    expect(glb.jsonType).toBe(0x4e4f534a);
+    expect(glb.binType).toBe(0x004e4942);
+    expect(glb.jsonLength % 4).toBe(0);
+    expect(glb.binLength % 4).toBe(0);
+    expect(20 + glb.jsonLength + 8 + glb.binLength).toBe(bytes.length);
+  });
+
+  it('describes the mesh in its JSON', () => {
+    const { json } = glb;
+    expect(json.asset.version).toBe('2.0');
+    expect(json.nodes[0].name).toBe('Golem');
+    expect(json.buffers[0].byteLength).toBe(glb.binLength);
+    expect(json.accessors.map((a: { count: number }) => a.count)).toEqual([vertexCount, vertexCount, mesh.indices.length]);
+  });
+
+  it('gives the exact bounds of the positions', () => {
+    const [position] = glb.json.accessors;
+    for (let axis = 0; axis < 3; axis++) {
+      const values = mesh.positions.filter((_, i) => i % 3 === axis);
+      expect(position.min[axis]).toBe(Math.min(...values));
+      expect(position.max[axis]).toBe(Math.max(...values));
+    }
+  });
+
+  it('stores the positions, normals and indices where the buffer views say', () => {
+    const [positions, normals, indices] = glb.json.bufferViews;
+    expect(glb.bin.getFloat32(positions.byteOffset + 4, true)).toBe(mesh.positions[1]);
+    expect(glb.bin.getFloat32(normals.byteOffset + 8, true)).toBe(mesh.normals[2]);
+    const last = mesh.indices.length - 1;
+    expect(glb.bin.getUint32(indices.byteOffset + 4 * last, true)).toBe(mesh.indices[last]);
+  });
+
+  it('refuses to export an empty mesh', () => {
+    expect(() => exportGlb(emptyMesh(), 'Nothing')).toThrow(/Nothing to export/);
+  });
+});

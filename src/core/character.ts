@@ -1,0 +1,142 @@
+import { isVec3, type Vec3 } from './vec3';
+
+export type Shape =
+  | { kind: 'sphere'; center: Vec3; radius: number }
+  | { kind: 'capsule'; a: Vec3; b: Vec3; radius: number };
+
+export type ShapeKind = Shape['kind'];
+
+export interface Part {
+  id: string;
+  name: string;
+  shape: Shape;
+  /** Width of the band over which this part melts into the parts listed before it (0 = sharp crease). */
+  blend: number;
+  /** Also adds a copy reflected across the X = 0 plane, for left/right symmetry. */
+  mirror: boolean;
+}
+
+/** The fields of a part that an edit can change. */
+export type PartPatch = Partial<Omit<Part, 'id'>>;
+
+/** A character is an ordered list of parts. Characters are never mutated: every edit returns a new one. */
+export interface Character {
+  format: 'golem';
+  version: 1;
+  name: string;
+  parts: Part[];
+}
+
+export function createCharacter(name = 'Untitled'): Character {
+  return { format: 'golem', version: 1, name, parts: [] };
+}
+
+/** The character shown on first launch: a stocky golem, about 1.9 units tall, standing on y = 0. */
+export function starterCharacter(): Character {
+  const parts: Part[] = [
+    part('part-1', 'Torso', { kind: 'capsule', a: [0, 0.95, 0], b: [0, 1.35, 0], radius: 0.28 }, 0, false),
+    part('part-2', 'Head', { kind: 'sphere', center: [0, 1.72, 0.02], radius: 0.2 }, 0.1, false),
+    part('part-3', 'Arm', { kind: 'capsule', a: [0.3, 1.42, 0], b: [0.6, 0.98, 0.06], radius: 0.09 }, 0.12, true),
+    part('part-4', 'Leg', { kind: 'capsule', a: [0.14, 0.85, 0], b: [0.16, 0.14, 0], radius: 0.12 }, 0.12, true),
+    part('part-5', 'Foot', { kind: 'capsule', a: [0.16, 0.07, -0.02], b: [0.17, 0.07, 0.14], radius: 0.08 }, 0.06, true),
+  ];
+  return { format: 'golem', version: 1, name: 'Golem', parts };
+}
+
+function part(id: string, name: string, shape: Shape, blend: number, mirror: boolean): Part {
+  return { id, name, shape, blend, mirror };
+}
+
+const NEW_SHAPES: Record<ShapeKind, Shape> = {
+  sphere: { kind: 'sphere', center: [0, 1.2, 0.35], radius: 0.15 },
+  capsule: { kind: 'capsule', a: [0, 1.0, 0.35], b: [0, 1.3, 0.35], radius: 0.08 },
+};
+
+const KIND_LABELS: Record<ShapeKind, string> = { sphere: 'Sphere', capsule: 'Capsule' };
+
+/** Adds a part of the given kind, with default dimensions, in front of the body. */
+export function addPart(character: Character, kind: ShapeKind): { character: Character; id: string } {
+  const id = nextId(character);
+  const label = KIND_LABELS[kind];
+  const number = nextNumber(character.parts.map((p) => p.name), new RegExp(`^${label} (\\d+)$`));
+  const added = part(id, `${label} ${number}`, structuredClone(NEW_SHAPES[kind]), 0.08, false);
+  return { character: { ...character, parts: [...character.parts, added] }, id };
+}
+
+export function updatePart(character: Character, id: string, patch: PartPatch): Character {
+  if (!character.parts.some((p) => p.id === id)) throw new Error(`Unknown part: ${id}`);
+  return { ...character, parts: character.parts.map((p) => (p.id === id ? { ...p, ...patch } : p)) };
+}
+
+export function removePart(character: Character, id: string): Character {
+  return { ...character, parts: character.parts.filter((p) => p.id !== id) };
+}
+
+function nextId(character: Character): string {
+  return `part-${nextNumber(character.parts.map((p) => p.id), /^part-(\d+)$/)}`;
+}
+
+/** One more than the highest number captured by `pattern` among `labels`. */
+function nextNumber(labels: string[], pattern: RegExp): number {
+  let max = 0;
+  for (const label of labels) {
+    const match = pattern.exec(label);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return max + 1;
+}
+
+export function serializeCharacter(character: Character): string {
+  return JSON.stringify(character, null, 2);
+}
+
+/** Reads a character from JSON, checking every field. Throws an Error that says what is wrong. */
+export function parseCharacter(json: string): Character {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    throw new Error('This is not a valid JSON file.');
+  }
+  if (!isObject(data) || data.format !== 'golem') throw new Error('This is not a Golem character file.');
+  if (data.version !== 1) throw new Error(`Unsupported file version: ${String(data.version)}.`);
+  if (typeof data.name !== 'string') throw new Error('The character has no name.');
+  if (!Array.isArray(data.parts)) throw new Error('The character has no list of parts.');
+  const ids = new Set<string>();
+  const parts = data.parts.map((p: unknown, i: number) => parsePart(p, `Part ${i + 1}`, ids));
+  return { format: 'golem', version: 1, name: data.name, parts };
+}
+
+function parsePart(p: unknown, where: string, ids: Set<string>): Part {
+  if (!isObject(p)) throw new Error(`${where} is not an object.`);
+  if (typeof p.id !== 'string' || p.id === '') throw new Error(`${where} has no id.`);
+  if (ids.has(p.id)) throw new Error(`${where} reuses the id "${p.id}".`);
+  ids.add(p.id);
+  if (typeof p.name !== 'string') throw new Error(`${where} has no name.`);
+  if (!isFiniteNumber(p.blend) || p.blend < 0) throw new Error(`${where}: blend must be a number ≥ 0.`);
+  if (typeof p.mirror !== 'boolean') throw new Error(`${where}: mirror must be true or false.`);
+  return part(p.id, p.name, parseShape(p.shape, where), p.blend, p.mirror);
+}
+
+function parseShape(s: unknown, where: string): Shape {
+  if (!isObject(s)) throw new Error(`${where} has no shape.`);
+  if (!isFiniteNumber(s.radius) || s.radius <= 0) throw new Error(`${where}: radius must be a number > 0.`);
+  switch (s.kind) {
+    case 'sphere':
+      if (!isVec3(s.center)) throw new Error(`${where}: center must be [x, y, z].`);
+      return { kind: 'sphere', center: [...s.center], radius: s.radius };
+    case 'capsule':
+      if (!isVec3(s.a) || !isVec3(s.b)) throw new Error(`${where}: a and b must be [x, y, z].`);
+      return { kind: 'capsule', a: [...s.a], b: [...s.b], radius: s.radius };
+    default:
+      throw new Error(`${where}: unknown shape "${String(s.kind)}".`);
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}

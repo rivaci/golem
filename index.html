@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Golem</title>
+  </head>
+  <body>
+    <header class="toolbar">
+      <span class="brand">Golem</span>
+      <button data-action="add-sphere" title="Add a sphere">+ Sphere</button>
+      <button data-action="add-capsule" title="Add a capsule">+ Capsule</button>
+      <button data-action="delete" title="Delete the selected part (Delete)">Delete</button>
+      <span class="separator"></span>
+      <button data-action="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button data-action="redo" title="Redo (Ctrl+Y)">Redo</button>
+      <span class="separator"></span>
+      <label class="detail">
+        Detail
+        <select id="resolution">
+          <option value="48">Low</option>
+          <option value="80" selected>Medium</option>
+          <option value="128">High</option>
+        </select>
+      </label>
+      <span class="grow"></span>
+      <button data-action="new" title="Start from an empty character">New</button>
+      <button data-action="open" title="Open a .golem.json file">Open…</button>
+      <button data-action="save" title="Save as a .golem.json file">Save</button>
+      <button data-action="export" class="primary" title="Export the mesh as binary glTF">Export .glb</button>
+      <input type="file" id="file-input" accept=".json,application/json" hidden />
+    </header>
+    <main>
+      <aside id="panel" class="panel"></aside>
+      <div id="viewport">
+        <p id="empty-hint" class="overlay center" hidden>Start with <b>+ Sphere</b> or <b>+ Capsule</b>.</p>
+        <p class="overlay corner">Drag to orbit · Right-drag to pan · Scroll to zoom · Click a part to select it</p>
+      </div>
+    </main>
+    <footer id="status" role="status"></footer>
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>
