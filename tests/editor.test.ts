@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { starterCharacter } from '../src/core/character';
+import { addPart, createCharacter, starterCharacter } from '../src/core/character';
 import { Editor } from '../src/core/editor';
 
 describe('Editor', () => {
@@ -55,6 +55,18 @@ describe('Editor', () => {
     editor.addPart('capsule');
     editor.undo();
     expect(editor.selectedId).toBeNull();
+  });
+
+  it('deselects when another character is opened, even one with a part of the same id', () => {
+    const editor = new Editor(starterCharacter());
+    editor.select('part-1');
+    const other = addPart(createCharacter('Other'), 'sphere').character;
+    expect(other.parts[0].id).toBe('part-1');
+    editor.open(other);
+    expect(editor.character.name).toBe('Other');
+    expect(editor.selectedId).toBeNull();
+    editor.undo();
+    expect(editor.character.name).toBe('Golem');
   });
 
   it('ignores changes to the selected part when nothing is selected', () => {

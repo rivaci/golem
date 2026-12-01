@@ -40,6 +40,22 @@ describe('compileField', () => {
     expect(field(1, 0, 0)).toBeCloseTo(0);
   });
 
+  it('does not swell a mirrored part that sits near the mirror plane', () => {
+    const { field } = compileField(
+      withShapes({ shape: { kind: 'sphere', center: [0.003, 0, 0], radius: 1 }, mirror: true, blend: 0.4 }),
+    );
+    // The top of the sphere: without blending, the part and its copy both nearly touch it.
+    expect(Math.abs(field(0.003, 1, 0))).toBeLessThan(0.002);
+  });
+
+  it('still blends a mirrored part into its copy when they are well apart', () => {
+    const { field } = compileField(
+      withShapes({ shape: { kind: 'sphere', center: [0.3, 0, 0], radius: 0.5 }, mirror: true, blend: 0.2 }),
+    );
+    // Where the two surfaces cross, on the mirror plane, a blend of 0.2 digs 0.2 / 4 deep.
+    expect(field(0, 0.4, 0)).toBeCloseTo(-0.05);
+  });
+
   it('fills the gap between two blended parts', () => {
     const spheres = (blend: number) =>
       compileField(

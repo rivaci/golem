@@ -9,25 +9,28 @@ export interface Box {
   max: Vec3;
 }
 
-/** A shape actually placed in space: a part, or the mirrored copy of a part. */
+/** A part placed in space: its shape and, for a mirrored part, the mirrored copy of that shape. */
 interface Primitive {
   partId: string;
   shape: Shape;
   blend: number;
+  copy: Shape | null;
+  /** How wide the part melts into its own copy (see limitCopyBlend). */
+  copyBlend: number;
 }
 
 /**
  * The whole character as one signed distance field: the parts, in list order, each melted
- * into the previous ones with its own blend. Also returns a box that contains the surface,
- * or null when there is nothing to show.
+ * into the previous ones with its own blend (a mirrored part is first melted into its copy).
+ * Also returns a box that contains the surface, or null when there is nothing to show.
  */
 export function compileField(character: Character): { field: ScalarField; bounds: Box | null } {
   const prims = primitives(character);
   if (prims.length === 0) return { field: () => Infinity, bounds: null };
   const field: ScalarField = (x, y, z) => {
-    let d = shapeDistance(prims[0].shape, x, y, z);
+    let d = primitiveDistance(prims[0], x, y, z);
     for (let i = 1; i < prims.length; i++) {
-      d = smoothMin(d, shapeDistance(prims[i].shape, x, y, z), prims[i].blend);
+      d = smoothMin(d, primitiveDistance(prims[i], x, y, z), prims[i].blend);
     }
     return d;
   };
@@ -39,10 +42,12 @@ export function partAt(character: Character, point: Vec3): string | null {
   let best: string | null = null;
   let bestDistance = Infinity;
   for (const prim of primitives(character)) {
-    const d = shapeDistance(prim.shape, point[0], point[1], point[2]);
-    if (d < bestDistance) {
-      bestDistance = d;
-      best = prim.partId;
+    for (const shape of shapesOf(prim)) {
+      const d = shapeDistance(shape, point[0], point[1], point[2]);
+      if (d < bestDistance) {
+        bestDistance = d;
+        best = prim.partId;
+      }
     }
   }
   return best;
@@ -54,16 +59,33 @@ export function shapeDistance(shape: Shape, x: number, y: number, z: number): nu
     : sdCapsule(x, y, z, shape.a, shape.b, shape.radius);
 }
 
+function primitiveDistance(prim: Primitive, x: number, y: number, z: number): number {
+  const d = shapeDistance(prim.shape, x, y, z);
+  return prim.copy ? smoothMin(d, shapeDistance(prim.copy, x, y, z), prim.copyBlend) : d;
+}
+
+function shapesOf(prim: Primitive): Shape[] {
+  return prim.copy ? [prim.shape, prim.copy] : [prim.shape];
+}
+
 function primitives(character: Character): Primitive[] {
-  const out: Primitive[] = [];
-  for (const part of character.parts) {
-    out.push({ partId: part.id, shape: part.shape, blend: part.blend });
-    // A part sitting on the mirror plane would only blend into its own copy and swell.
-    if (part.mirror && !onMirrorPlane(part.shape)) {
-      out.push({ partId: part.id, shape: mirrorShape(part.shape), blend: part.blend });
-    }
-  }
-  return out;
+  return character.parts.map((part) => {
+    // A part sitting on the mirror plane is its own copy.
+    const copy = part.mirror && !onMirrorPlane(part.shape) ? mirrorShape(part.shape) : null;
+    const copyBlend = copy ? limitCopyBlend(part.shape, part.blend) : 0;
+    return { partId: part.id, shape: part.shape, blend: part.blend, copy, copyBlend };
+  });
+}
+
+/**
+ * How wide a mirrored part melts into its own copy: its blend, but no more than the gap
+ * between the two. Copies that nearly coincide would otherwise swell by up to blend / 4;
+ * with this limit, the swelling fades away as the part nears the mirror plane.
+ */
+function limitCopyBlend(shape: Shape, blend: number): number {
+  // No point of the copy is further than this from the part, and the other way round.
+  const x = shape.kind === 'sphere' ? Math.abs(shape.center[0]) : Math.max(Math.abs(shape.a[0]), Math.abs(shape.b[0]));
+  return Math.min(blend, 2 * x);
 }
 
 function mirrorShape(shape: Shape): Shape {
@@ -80,15 +102,17 @@ function boundsOf(prims: Primitive[]): Box {
   const min: Vec3 = [Infinity, Infinity, Infinity];
   const max: Vec3 = [-Infinity, -Infinity, -Infinity];
   let bulge = 0;
-  for (const { shape, blend } of prims) {
-    const points = shape.kind === 'sphere' ? [shape.center] : [shape.a, shape.b];
-    for (const p of points) {
-      for (let i = 0; i < 3; i++) {
-        min[i] = Math.min(min[i], p[i] - shape.radius);
-        max[i] = Math.max(max[i], p[i] + shape.radius);
+  for (const prim of prims) {
+    for (const shape of shapesOf(prim)) {
+      const points = shape.kind === 'sphere' ? [shape.center] : [shape.a, shape.b];
+      for (const p of points) {
+        for (let i = 0; i < 3; i++) {
+          min[i] = Math.min(min[i], p[i] - shape.radius);
+          max[i] = Math.max(max[i], p[i] + shape.radius);
+        }
       }
     }
-    bulge = Math.max(bulge, blend / 4); // see smoothMin
+    bulge = Math.max(bulge, prim.blend / 4); // see smoothMin
   }
   for (let i = 0; i < 3; i++) {
     min[i] -= bulge;

@@ -19,8 +19,8 @@ or files saved today will no longer open.
 
 ## Known bugs
 
-- [ ] `S` Opening a file can leave a different part selected: the selection is kept whenever the new file has a part with the same id
-- [ ] `S` A mirrored part close to the middle but not exactly on it (x = 0.003 after a drag) overlaps its own copy and swells
+- [x] `S` Opening a file can leave a different part selected: the selection is kept whenever the new file has a part with the same id
+- [x] `S` A mirrored part close to the middle but not exactly on it (x = 0.003 after a drag) overlaps its own copy and swells
 
 ## 1. Modeling
 

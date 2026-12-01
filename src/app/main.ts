@@ -142,7 +142,7 @@ fileInput.addEventListener('change', async () => {
   fileInput.value = '';
   if (!file) return;
   try {
-    editor.apply(parseCharacter(await file.text()));
+    editor.open(parseCharacter(await file.text()));
     showMessage(`Opened ${file.name}.`);
   } catch (error) {
     showMessage(`Could not open ${file.name}: ${(error as Error).message}`, true);

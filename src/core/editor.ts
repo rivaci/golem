@@ -68,6 +68,15 @@ export class Editor {
     this.emit();
   }
 
+  /**
+   * Replaces the whole character, as one undo step. Its ids have nothing to do with the
+   * current ones, so nothing stays selected.
+   */
+  open(character: Character): void {
+    this.selected = null;
+    this.apply(character);
+  }
+
   addPart(kind: ShapeKind): void {
     const { character, id } = addPart(this.history.current, kind);
     this.selected = id;
