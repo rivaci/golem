@@ -3,6 +3,10 @@
 Each item is meant to be done on its own, and comes with tests.
 Effort: `S` an evening, `M` a weekend, `L` several sessions.
 
+A few items need another one first, and say so. Any item that adds to the file format
+(a new shape, a color, bones…) needs *Migrate older file versions* (section 6) first,
+or files saved today will no longer open.
+
 ## Done (v0.1)
 
 - [x] Spheres and capsules as signed distance fields, smooth blending, left/right mirroring
@@ -13,6 +17,11 @@ Effort: `S` an evening, `M` a weekend, `L` several sessions.
 - [x] 3D view: orbit camera, click to select, drag handles with a gizmo
 - [x] Side panel: list of parts, exact values, sliders, mirror toggle
 
+## Known bugs
+
+- [ ] `S` Opening a file can leave a different part selected: the selection is kept whenever the new file has a part with the same id
+- [ ] `S` A mirrored part close to the middle but not exactly on it (x = 0.003 after a drag) overlaps its own copy and swells
+
 ## 1. Modeling
 
 - [ ] `S` Duplicate a part
@@ -21,7 +30,8 @@ Effort: `S` an evening, `M` a weekend, `L` several sessions.
 - [ ] `M` More shapes: ellipsoid, rounded box, torus
 - [ ] `M` Tapered capsule (a different radius at each end), for limbs and fingers
 - [ ] `M` Carving parts, subtracted with a smooth difference (eye sockets, mouths)
-- [ ] `M` A color per part, blended into vertex colors and exported to glTF
+- [ ] `M` Let the field tell how much each part contributes at a point, not only the distance
+- [ ] `M` A color per part, blended into vertex colors and exported to glTF (needs the item above)
 
 ## 2. Mesh quality and speed
 
@@ -35,7 +45,7 @@ Effort: `S` an evening, `M` a weekend, `L` several sessions.
 
 - [ ] `L` Generate a skeleton from the parts (capsules become bones, linked by proximity)
 - [ ] `M` Edit the joints in the 3D view
-- [ ] `M` Skin weights from each bone's distance field
+- [ ] `M` Skin weights from each bone's distance field (needs *how much each part contributes*, section 1)
 - [ ] `M` Pose mode: rotate bones, deform the mesh
 - [ ] `M` Export the skin to glTF (joints, weights, inverse bind matrices)
 
@@ -65,6 +75,7 @@ Effort: `S` an evening, `M` a weekend, `L` several sessions.
 ## 7. Quality
 
 - [ ] `S` Continuous integration: type-check, tests and build on every push
+- [ ] `S` Publish a live demo on GitHub Pages from the CI build
 - [ ] `M` End-to-end tests of the interface (Playwright)
 - [ ] `S` Validate exported files with the Khronos glTF validator in the tests
 - [ ] `S` Mesher benchmarks, to track speed over time
