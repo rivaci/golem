@@ -205,6 +205,8 @@ window.addEventListener('keydown', (event) => {
   if (ctrl && key === 'z' && !event.shiftKey) editor.undo();
   else if (ctrl && (key === 'y' || (key === 'z' && event.shiftKey))) editor.redo();
   else if (ctrl && key === 'd') editor.duplicateSelected();
+  else if (event.altKey && event.key === 'ArrowUp') editor.moveSelected(-1);
+  else if (event.altKey && event.key === 'ArrowDown') editor.moveSelected(1);
   else if (!ctrl && (event.key === 'Delete' || event.key === 'Backspace')) editor.removeSelected();
   else if (event.key === 'Escape') editor.select(null);
   else return;

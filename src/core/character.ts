@@ -100,6 +100,20 @@ export function removePart(character: Character, id: string): Character {
   return { ...character, parts: character.parts.filter((p) => p.id !== id) };
 }
 
+/**
+ * Moves a part `by` places along the list (negative: towards the start), which changes how
+ * the blends stack up. Stops at either end: a part that cannot move leaves the character as it is.
+ */
+export function movePart(character: Character, id: string, by: number): Character {
+  const from = character.parts.findIndex((p) => p.id === id);
+  if (from < 0) throw new Error(`Unknown part: ${id}`);
+  const to = Math.min(Math.max(from + by, 0), character.parts.length - 1);
+  if (to === from) return character;
+  const parts = character.parts.filter((p) => p.id !== id);
+  parts.splice(to, 0, character.parts[from]);
+  return { ...character, parts };
+}
+
 function nextId(character: Character): string {
   return `part-${nextNumber(character.parts.map((p) => p.id), /^part-(\d+)$/)}`;
 }

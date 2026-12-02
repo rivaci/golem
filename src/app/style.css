@@ -252,6 +252,12 @@ button:focus-visible {
   gap: 4px;
 }
 
+.order {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
 .slider {
   display: grid;
   grid-template-columns: 1fr 48px;

@@ -86,6 +86,25 @@ describe('Editor', () => {
     expect(editor.canUndo).toBe(false);
   });
 
+  it('moves the selected part along the list, as one undo step, and keeps it selected', () => {
+    const editor = new Editor(starterCharacter());
+    editor.select('part-3');
+    editor.moveSelected(-1);
+    expect(editor.character.parts.map((p) => p.id)).toEqual(['part-1', 'part-3', 'part-2', 'part-4', 'part-5']);
+    expect(editor.selectedId).toBe('part-3');
+    editor.undo();
+    expect(editor.character.parts[2].id).toBe('part-3');
+    expect(editor.canUndo).toBe(false);
+  });
+
+  it('records nothing when the selected part is already at the end of the list', () => {
+    const editor = new Editor(starterCharacter());
+    editor.select('part-1');
+    editor.moveSelected(-1);
+    editor.moveSelected(-1);
+    expect(editor.canUndo).toBe(false);
+  });
+
   it('ignores changes to the selected part when nothing is selected', () => {
     const editor = new Editor(starterCharacter());
     editor.updateSelected({ name: 'Nobody' });

@@ -3,6 +3,7 @@ import {
   addPart,
   createCharacter,
   duplicatePart,
+  movePart,
   parseCharacter,
   removePart,
   serializeCharacter,
@@ -29,6 +30,7 @@ describe('editing parts', () => {
     const snapshot = structuredClone(before);
     addPart(before, 'capsule');
     duplicatePart(before, 'part-3');
+    movePart(before, 'part-3', 1);
     updatePart(before, 'part-1', { name: 'Chest' });
     removePart(before, 'part-2');
     expect(before).toEqual(snapshot);
@@ -78,6 +80,23 @@ describe('editing parts', () => {
 
   it('refuses to duplicate a part that does not exist', () => {
     expect(() => duplicatePart(starterCharacter(), 'nope')).toThrow(/Unknown part/);
+  });
+
+  it('moves a part up or down the list', () => {
+    const c = starterCharacter();
+    const ids = (moved: typeof c) => moved.parts.map((p) => p.id);
+    expect(ids(movePart(c, 'part-3', -1))).toEqual(['part-1', 'part-3', 'part-2', 'part-4', 'part-5']);
+    expect(ids(movePart(c, 'part-3', 1))).toEqual(['part-1', 'part-2', 'part-4', 'part-3', 'part-5']);
+  });
+
+  it('leaves the character as it is when a part cannot move further', () => {
+    const c = starterCharacter();
+    expect(movePart(c, 'part-1', -1)).toBe(c);
+    expect(movePart(c, 'part-5', 1)).toBe(c);
+  });
+
+  it('refuses to move a part that does not exist', () => {
+    expect(() => movePart(starterCharacter(), 'nope', 1)).toThrow(/Unknown part/);
   });
 });
 

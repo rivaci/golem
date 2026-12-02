@@ -1,6 +1,7 @@
 import {
   addPart,
   duplicatePart,
+  movePart,
   removePart,
   updatePart,
   type Character,
@@ -90,6 +91,12 @@ export class Editor {
     const { character, id } = duplicatePart(this.history.current, this.selected);
     this.selected = id;
     this.apply(character);
+  }
+
+  /** Moves the selected part `by` places along the list. At either end, nothing is recorded. */
+  moveSelected(by: number): void {
+    if (this.selected === null) return;
+    this.apply(movePart(this.history.current, this.selected, by));
   }
 
   removeSelected(): void {

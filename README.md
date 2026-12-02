@@ -27,7 +27,7 @@ npm test        # unit tests (Vitest)
 npm run build   # type-check, then build into dist/
 ```
 
-Shortcuts: `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+D` duplicate the selected part, `Delete` remove it, `Esc` deselect.
+Shortcuts: `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+D` duplicate the selected part, `Alt+↑` / `Alt+↓` move it up or down the list, `Delete` remove it, `Esc` deselect.
 
 ## How it works
 

@@ -20,6 +20,8 @@ export class Panel {
   private readonly list: HTMLUListElement;
   private readonly properties: HTMLElement;
   private bindings: Binding[] = [];
+  /** The buttons that move the selected part along the list. */
+  private moveButtons: { up: HTMLButtonElement; down: HTMLButtonElement } | null = null;
   /** The part (and kind) the property form was built for: undefined until the first render. */
   private builtFor: string | null | undefined;
 
@@ -73,11 +75,17 @@ export class Panel {
         if (typeof value === 'boolean') binding.input.checked = value;
         else binding.input.value = value;
       }
+      if (this.moveButtons) {
+        const index = character.parts.indexOf(selectedPart);
+        this.moveButtons.up.disabled = index === 0;
+        this.moveButtons.down.disabled = index === character.parts.length - 1;
+      }
     }
   }
 
   private buildProperties(part: Part | null): void {
     this.bindings = [];
+    this.moveButtons = null;
     if (!part) {
       this.properties.replaceChildren(el('p', { className: 'hint' }, 'Click the model or a part in the list to edit it.'));
       return;
@@ -91,9 +99,25 @@ export class Panel {
     fields.push(
       this.sliderField('Radius', 0.02, 0.8, (p) => p.shape.radius, (p, radius) => ({ shape: { ...p.shape, radius } })),
       this.sliderField('Blend', 0, 0.4, (p) => p.blend, (_, blend) => ({ blend })),
+      this.orderField(),
       this.checkboxField('Mirror left/right', (p) => p.mirror, (mirror) => ({ mirror })),
     );
     this.properties.replaceChildren(...fields);
+  }
+
+  /** A part melts into the parts listed before it, so its place in the list matters. */
+  private orderField(): HTMLElement {
+    const up = el('button', { type: 'button', title: 'Move up the list (Alt+↑)' }, 'Move up');
+    const down = el('button', { type: 'button', title: 'Move down the list (Alt+↓)' }, 'Move down');
+    up.addEventListener('click', () => this.editor.moveSelected(-1));
+    down.addEventListener('click', () => this.editor.moveSelected(1));
+    this.moveButtons = { up, down };
+    return el(
+      'div',
+      { className: 'field' },
+      el('span', {}, 'Order in the list'),
+      el('div', { className: 'order' }, up, down),
+    );
   }
 
   private textField(label: string, read: (p: Part) => string, patch: (value: string) => PartPatch): HTMLElement {
