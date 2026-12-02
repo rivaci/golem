@@ -21,7 +21,7 @@ or files saved today will no longer open.
 
 - [x] `S` Opening a file can leave a different part selected: the selection is kept whenever the new file has a part with the same id
 - [x] `S` A mirrored part close to the middle but not exactly on it (x = 0.003 after a drag) overlaps its own copy and swells
-- [ ] `S` Without WebGL (turned off in the browser, or no graphics driver), the page stays blank with no message: the 3D view fails to start, and the rest of the editor with it
+- [x] `S` Without WebGL (turned off in the browser, or no graphics driver), the page stays blank with no message: the 3D view fails to start, and the rest of the editor with it
 
 ## 1. Modeling
 

@@ -26,15 +26,27 @@ const fileInput = $<HTMLInputElement>('#file-input');
 const statusBar = $<HTMLElement>('#status');
 const emptyHint = $<HTMLElement>('#empty-hint');
 
-const viewport = new Viewport($('#viewport'), {
-  onPick: (point) => editor.select(point ? partAt(editor.character, point) : null),
-  onHandleMove: (key, position) => {
-    const part = editor.selectedPart;
-    if (part) editor.updateSelected({ shape: moveHandle(part.shape, key, position) }, true);
-  },
-  onHandleRelease: () => editor.commitPreview(),
-});
+const viewport = startViewport();
 const panel = new Panel($('#panel'), editor);
+
+/** The 3D view, or null when the browser has no WebGL: the rest of the editor works without it. */
+function startViewport(): Viewport | null {
+  const container = $('#viewport');
+  try {
+    return new Viewport(container, {
+      onPick: (point) => editor.select(point ? partAt(editor.character, point) : null),
+      onHandleMove: (key, position) => {
+        const part = editor.selectedPart;
+        if (part) editor.updateSelected({ shape: moveHandle(part.shape, key, position) }, true);
+      },
+      onHandleRelease: () => editor.commitPreview(),
+    });
+  } catch (error) {
+    console.error(error);
+    for (const overlay of container.querySelectorAll<HTMLElement>('.overlay')) overlay.hidden = overlay.id !== 'no-webgl';
+    return null;
+  }
+}
 
 // ── Meshing ──────────────────────────────────────────────────────────────────────────────
 
@@ -56,7 +68,7 @@ function scheduleRemesh(): void {
     const start = performance.now();
     const mesh = meshCharacter(character, resolution);
     meshed = { character, resolution, mesh, ms: performance.now() - start };
-    viewport.setMesh(mesh);
+    viewport?.setMesh(mesh);
     showStats();
   });
 }
@@ -202,14 +214,14 @@ window.addEventListener('keydown', (event) => {
 function refresh(): void {
   const { character, selectedPart } = editor;
   panel.render();
-  viewport.showPart(selectedPart);
+  viewport?.showPart(selectedPart);
   scheduleRemesh();
   autosave();
   buttons.get('undo')!.disabled = !editor.canUndo;
   buttons.get('redo')!.disabled = !editor.canRedo;
   buttons.get('delete')!.disabled = selectedPart === null;
   buttons.get('export')!.disabled = character.parts.length === 0;
-  emptyHint.hidden = character.parts.length > 0;
+  emptyHint.hidden = viewport === null || character.parts.length > 0;
 }
 
 editor.subscribe(refresh);
