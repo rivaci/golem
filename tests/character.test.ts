@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addPart,
   createCharacter,
+  duplicatePart,
   parseCharacter,
   removePart,
   serializeCharacter,
@@ -27,6 +28,7 @@ describe('editing parts', () => {
     const before = starterCharacter();
     const snapshot = structuredClone(before);
     addPart(before, 'capsule');
+    duplicatePart(before, 'part-3');
     updatePart(before, 'part-1', { name: 'Chest' });
     removePart(before, 'part-2');
     expect(before).toEqual(snapshot);
@@ -47,6 +49,35 @@ describe('editing parts', () => {
 
   it('refuses to update a part that does not exist', () => {
     expect(() => updatePart(starterCharacter(), 'nope', { name: 'x' })).toThrow(/Unknown part/);
+  });
+
+  it('duplicates a part right after it in the list, with a new id', () => {
+    const { character, id } = duplicatePart(starterCharacter(), 'part-3');
+    expect(id).toBe('part-6');
+    expect(character.parts.map((p) => p.id)).toEqual(['part-1', 'part-2', 'part-3', 'part-6', 'part-4', 'part-5']);
+    const [original, copy] = character.parts.slice(2, 4);
+    expect(copy).toMatchObject({ name: 'Arm copy', blend: original.blend, mirror: original.mirror });
+  });
+
+  it('moves the copy a little to the side, so that it does not hide in its original', () => {
+    // New parts start at x = 0, so the copies land exactly 0.1 to the side.
+    const sphere = addPart(createCharacter(), 'sphere');
+    expect(duplicatePart(sphere.character, sphere.id).character.parts[1].shape).toEqual({
+      kind: 'sphere',
+      center: [0.1, 1.2, 0.35],
+      radius: 0.15,
+    });
+    const capsule = addPart(createCharacter(), 'capsule');
+    expect(duplicatePart(capsule.character, capsule.id).character.parts[1].shape).toEqual({
+      kind: 'capsule',
+      a: [0.1, 1, 0.35],
+      b: [0.1, 1.3, 0.35],
+      radius: 0.08,
+    });
+  });
+
+  it('refuses to duplicate a part that does not exist', () => {
+    expect(() => duplicatePart(starterCharacter(), 'nope')).toThrow(/Unknown part/);
   });
 });
 

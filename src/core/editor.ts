@@ -1,5 +1,6 @@
 import {
   addPart,
+  duplicatePart,
   removePart,
   updatePart,
   type Character,
@@ -79,6 +80,14 @@ export class Editor {
 
   addPart(kind: ShapeKind): void {
     const { character, id } = addPart(this.history.current, kind);
+    this.selected = id;
+    this.apply(character);
+  }
+
+  /** Copies the selected part, and selects the copy. */
+  duplicateSelected(): void {
+    if (this.selected === null) return;
+    const { character, id } = duplicatePart(this.history.current, this.selected);
     this.selected = id;
     this.apply(character);
   }

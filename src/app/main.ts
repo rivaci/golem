@@ -166,6 +166,7 @@ fileInput.addEventListener('change', async () => {
 const actions: Record<string, () => void> = {
   'add-sphere': () => editor.addPart('sphere'),
   'add-capsule': () => editor.addPart('capsule'),
+  duplicate: () => editor.duplicateSelected(),
   delete: () => editor.removeSelected(),
   undo: () => editor.undo(),
   redo: () => editor.redo(),
@@ -203,6 +204,7 @@ window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if (ctrl && key === 'z' && !event.shiftKey) editor.undo();
   else if (ctrl && (key === 'y' || (key === 'z' && event.shiftKey))) editor.redo();
+  else if (ctrl && key === 'd') editor.duplicateSelected();
   else if (!ctrl && (event.key === 'Delete' || event.key === 'Backspace')) editor.removeSelected();
   else if (event.key === 'Escape') editor.select(null);
   else return;
@@ -219,6 +221,7 @@ function refresh(): void {
   autosave();
   buttons.get('undo')!.disabled = !editor.canUndo;
   buttons.get('redo')!.disabled = !editor.canRedo;
+  buttons.get('duplicate')!.disabled = selectedPart === null;
   buttons.get('delete')!.disabled = selectedPart === null;
   buttons.get('export')!.disabled = character.parts.length === 0;
   emptyHint.hidden = viewport === null || character.parts.length > 0;

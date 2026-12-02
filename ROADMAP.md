@@ -25,7 +25,7 @@ or files saved today will no longer open.
 
 ## 1. Modeling
 
-- [ ] `S` Duplicate a part
+- [x] `S` Duplicate a part
 - [ ] `S` Reorder parts (the order decides how blends stack up)
 - [ ] `S` Hide and lock parts
 - [ ] `M` More shapes: ellipsoid, rounded box, torus

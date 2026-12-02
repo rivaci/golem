@@ -69,6 +69,23 @@ describe('Editor', () => {
     expect(editor.character.name).toBe('Golem');
   });
 
+  it('selects the copy of a duplicated part, as one undo step', () => {
+    const editor = new Editor(starterCharacter());
+    editor.select('part-2');
+    editor.duplicateSelected();
+    expect(editor.selectedPart?.name).toBe('Head copy');
+    expect(editor.character.parts).toHaveLength(6);
+    editor.undo();
+    expect(editor.character.parts).toHaveLength(5);
+    expect(editor.selectedId).toBeNull();
+  });
+
+  it('duplicates nothing when nothing is selected', () => {
+    const editor = new Editor(starterCharacter());
+    editor.duplicateSelected();
+    expect(editor.canUndo).toBe(false);
+  });
+
   it('ignores changes to the selected part when nothing is selected', () => {
     const editor = new Editor(starterCharacter());
     editor.updateSelected({ name: 'Nobody' });

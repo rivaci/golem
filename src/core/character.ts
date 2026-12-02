@@ -63,6 +63,34 @@ export function addPart(character: Character, kind: ShapeKind): { character: Cha
   return { character: { ...character, parts: [...character.parts, added] }, id };
 }
 
+/**
+ * How far a copy is moved from its original. Left on top of it, the copy would not show,
+ * and would only make the original swell by blend / 4 (see smoothMin).
+ */
+const DUPLICATE_OFFSET: Vec3 = [0.1, 0, 0];
+
+/** Adds a copy of a part right after it in the list, a little to the side. */
+export function duplicatePart(character: Character, id: string): { character: Character; id: string } {
+  const index = character.parts.findIndex((p) => p.id === id);
+  if (index < 0) throw new Error(`Unknown part: ${id}`);
+  const original = character.parts[index];
+  const copy: Part = {
+    ...original,
+    id: nextId(character),
+    name: `${original.name} copy`,
+    shape: moveShape(original.shape, DUPLICATE_OFFSET),
+  };
+  const parts = [...character.parts.slice(0, index + 1), copy, ...character.parts.slice(index + 1)];
+  return { character: { ...character, parts }, id: copy.id };
+}
+
+function moveShape(shape: Shape, by: Vec3): Shape {
+  const move = (p: Vec3): Vec3 => [p[0] + by[0], p[1] + by[1], p[2] + by[2]];
+  return shape.kind === 'sphere'
+    ? { ...shape, center: move(shape.center) }
+    : { ...shape, a: move(shape.a), b: move(shape.b) };
+}
+
 export function updatePart(character: Character, id: string, patch: PartPatch): Character {
   if (!character.parts.some((p) => p.id === id)) throw new Error(`Unknown part: ${id}`);
   return { ...character, parts: character.parts.map((p) => (p.id === id ? { ...p, ...patch } : p)) };
