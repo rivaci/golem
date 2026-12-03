@@ -116,12 +116,28 @@ describe('character files', () => {
     ['an unknown shape', (d) => ((d.parts[0].shape.kind = 'cube'), d), /unknown shape "cube"/],
     ['a point with two coordinates', (d) => ((d.parts[1].shape.center = [0, 1]), d), /center must be \[x, y, z\]/],
     ['a missing mirror flag', (d) => (delete d.parts[2].mirror, d), /mirror must be true or false/],
+    ['a hidden flag that is not true or false', (d) => ((d.parts[0].hidden = 'yes'), d), /hidden must be true or false/],
+    ['a locked flag that is not true or false', (d) => ((d.parts[0].locked = 1), d), /locked must be true or false/],
   ];
   for (const [what, corrupt, message] of cases) {
     it(`rejects ${what}`, () => {
       expect(() => parseCharacter(JSON.stringify(corrupt(valid())))).toThrow(message);
     });
   }
+
+  it('keeps hidden and locked parts hidden and locked', () => {
+    const c = updatePart(updatePart(starterCharacter(), 'part-2', { hidden: true }), 'part-3', { locked: true });
+    expect(parseCharacter(serializeCharacter(c))).toEqual(c);
+  });
+
+  it('reads files saved before parts could be hidden or locked', () => {
+    const old = valid();
+    for (const part of old.parts) {
+      delete part.hidden;
+      delete part.locked;
+    }
+    expect(parseCharacter(JSON.stringify(old))).toEqual(starterCharacter());
+  });
 
   it('rejects text that is not JSON', () => {
     expect(() => parseCharacter('{ oops')).toThrow(/not a valid JSON file/);

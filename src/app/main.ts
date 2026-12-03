@@ -218,14 +218,15 @@ window.addEventListener('keydown', (event) => {
 function refresh(): void {
   const { character, selectedPart } = editor;
   panel.render();
-  viewport?.showPart(selectedPart);
+  // A locked part shows no handles, so that it cannot be dragged.
+  viewport?.showPart(selectedPart?.locked ? null : selectedPart);
   scheduleRemesh();
   autosave();
   buttons.get('undo')!.disabled = !editor.canUndo;
   buttons.get('redo')!.disabled = !editor.canRedo;
   buttons.get('duplicate')!.disabled = selectedPart === null;
   buttons.get('delete')!.disabled = selectedPart === null;
-  buttons.get('export')!.disabled = character.parts.length === 0;
+  buttons.get('export')!.disabled = character.parts.every((p) => p.hidden);
   emptyHint.hidden = viewport === null || character.parts.length > 0;
 }
 

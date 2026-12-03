@@ -218,6 +218,21 @@ main {
   color: var(--accent);
 }
 
+.tags {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.flag {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.parts .is-hidden .part-name {
+  color: var(--muted);
+}
+
 /* Properties */
 
 .field {

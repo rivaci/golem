@@ -27,7 +27,7 @@ or files saved today will no longer open.
 
 - [x] `S` Duplicate a part
 - [x] `S` Reorder parts (the order decides how blends stack up)
-- [ ] `S` Hide and lock parts
+- [x] `S` Hide and lock parts
 - [ ] `M` More shapes: ellipsoid, rounded box, torus
 - [ ] `M` Tapered capsule (a different radius at each end), for limbs and fingers
 - [ ] `M` Carving parts, subtracted with a smooth difference (eye sockets, mouths)

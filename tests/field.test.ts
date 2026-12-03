@@ -72,6 +72,21 @@ describe('compileField', () => {
     const { bounds } = compileField(withShapes({ shape: { kind: 'sphere', center: [0, 0, 0], radius: 1 }, blend: 0.4 }));
     expect(bounds?.max[0]).toBeCloseTo(1.1);
   });
+
+  it('leaves hidden parts out of the surface and of its bounds', () => {
+    const c = withShapes(
+      { shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } },
+      { shape: { kind: 'sphere', center: [3, 0, 0], radius: 0.5 } },
+    );
+    const { field, bounds } = compileField(updatePart(c, 'part-2', { hidden: true }));
+    expect(field(3, 0, 0)).toBeCloseTo(2.5);
+    expect(bounds?.max[0]).toBeCloseTo(0.5);
+  });
+
+  it('is empty when every part is hidden', () => {
+    const c = withShapes({ shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } });
+    expect(compileField(updatePart(c, 'part-1', { hidden: true })).bounds).toBeNull();
+  });
 });
 
 describe('partAt', () => {
@@ -91,5 +106,15 @@ describe('partAt', () => {
 
   it('finds nothing in an empty character', () => {
     expect(partAt(createCharacter(), [0, 0, 0])).toBeNull();
+  });
+
+  it('picks nothing on a locked part, but still picks the parts next to it', () => {
+    const locked = updatePart(c, 'part-1', { locked: true });
+    expect(partAt(locked, [0, 0.5, 0])).toBeNull();
+    expect(partAt(locked, [1.5, 0.2, 0])).toBe('part-2');
+  });
+
+  it('never picks a hidden part', () => {
+    expect(partAt(updatePart(c, 'part-1', { hidden: true }), [0, 0.5, 0])).toBe('part-2');
   });
 });

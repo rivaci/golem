@@ -49,12 +49,17 @@ export class Panel {
 
     this.list.replaceChildren(
       ...character.parts.map((part) => {
+        const tags = [
+          ...(part.hidden ? [el('span', { className: 'flag' }, 'hidden')] : []),
+          ...(part.locked ? [el('span', { className: 'flag' }, 'locked')] : []),
+          ...(part.mirror ? [el('span', { className: 'tag', title: 'Mirrored left/right' }, '⇋')] : []),
+        ];
         const button = el(
           'button',
-          { type: 'button' },
+          { type: 'button', className: part.hidden ? 'is-hidden' : '' },
           el('span', { className: 'part-name' }, part.name),
           el('span', { className: 'kind' }, LABELS[part.shape.kind]),
-          ...(part.mirror ? [el('span', { className: 'tag', title: 'Mirrored left/right' }, '⇋')] : []),
+          ...(tags.length > 0 ? [el('span', { className: 'tags' }, ...tags)] : []),
         );
         button.setAttribute('aria-selected', String(part.id === selectedId));
         button.addEventListener('click', () => this.editor.select(part.id));
@@ -101,6 +106,8 @@ export class Panel {
       this.sliderField('Blend', 0, 0.4, (p) => p.blend, (_, blend) => ({ blend })),
       this.orderField(),
       this.checkboxField('Mirror left/right', (p) => p.mirror, (mirror) => ({ mirror })),
+      this.checkboxField('Hidden (left out of the mesh)', (p) => p.hidden, (hidden) => ({ hidden })),
+      this.checkboxField('Locked in the 3D view', (p) => p.locked, (locked) => ({ locked })),
     );
     this.properties.replaceChildren(...fields);
   }

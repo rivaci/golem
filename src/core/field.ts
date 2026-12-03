@@ -12,6 +12,7 @@ export interface Box {
 /** A part placed in space: its shape and, for a mirrored part, the mirrored copy of that shape. */
 interface Primitive {
   partId: string;
+  locked: boolean;
   shape: Shape;
   blend: number;
   copy: Shape | null;
@@ -20,7 +21,7 @@ interface Primitive {
 }
 
 /**
- * The whole character as one signed distance field: the parts, in list order, each melted
+ * The whole character as one signed distance field: the visible parts, in list order, each melted
  * into the previous ones with its own blend (a mirrored part is first melted into its copy).
  * Also returns a box that contains the surface, or null when there is nothing to show.
  */
@@ -37,20 +38,23 @@ export function compileField(character: Character): { field: ScalarField; bounds
   return { field, bounds: boundsOf(prims) };
 }
 
-/** The part whose surface is closest to a point: used to pick a part by clicking on the mesh. */
+/**
+ * The visible part whose surface is closest to a point: used to pick a part by clicking on the
+ * mesh. A click on a locked part picks nothing.
+ */
 export function partAt(character: Character, point: Vec3): string | null {
-  let best: string | null = null;
+  let best: Primitive | null = null;
   let bestDistance = Infinity;
   for (const prim of primitives(character)) {
     for (const shape of shapesOf(prim)) {
       const d = shapeDistance(shape, point[0], point[1], point[2]);
       if (d < bestDistance) {
         bestDistance = d;
-        best = prim.partId;
+        best = prim;
       }
     }
   }
-  return best;
+  return best && !best.locked ? best.partId : null;
 }
 
 export function shapeDistance(shape: Shape, x: number, y: number, z: number): number {
@@ -68,13 +72,16 @@ function shapesOf(prim: Primitive): Shape[] {
   return prim.copy ? [prim.shape, prim.copy] : [prim.shape];
 }
 
+/** The visible parts, placed in space. */
 function primitives(character: Character): Primitive[] {
-  return character.parts.map((part) => {
-    // A part sitting on the mirror plane is its own copy.
-    const copy = part.mirror && !onMirrorPlane(part.shape) ? mirrorShape(part.shape) : null;
-    const copyBlend = copy ? limitCopyBlend(part.shape, part.blend) : 0;
-    return { partId: part.id, shape: part.shape, blend: part.blend, copy, copyBlend };
-  });
+  return character.parts
+    .filter((part) => !part.hidden)
+    .map((part) => {
+      // A part sitting on the mirror plane is its own copy.
+      const copy = part.mirror && !onMirrorPlane(part.shape) ? mirrorShape(part.shape) : null;
+      const copyBlend = copy ? limitCopyBlend(part.shape, part.blend) : 0;
+      return { partId: part.id, locked: part.locked, shape: part.shape, blend: part.blend, copy, copyBlend };
+    });
 }
 
 /**
