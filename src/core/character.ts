@@ -3,7 +3,8 @@ import { isVec3, type Axis, type Vec3 } from './vec3';
 /** A capsule points anywhere through its two ends; the other shapes are placed by their center, aligned with the axes. */
 export type Shape =
   | { kind: 'sphere'; center: Vec3; radius: number }
-  | { kind: 'capsule'; a: Vec3; b: Vec3; radius: number }
+  /** `radius` is its radius at end a, `radiusB` at end b: a capsule can taper from one end to the other. */
+  | { kind: 'capsule'; a: Vec3; b: Vec3; radius: number; radiusB: number }
   /** `radii` are its half-widths along X, Y and Z. */
   | { kind: 'ellipsoid'; center: Vec3; radii: Vec3 }
   /** `size` is its width, height and depth; `rounding` the radius of its rounded edges. */
@@ -45,11 +46,11 @@ export function createCharacter(name = 'Untitled'): Character {
 /** The character shown on first launch: a stocky golem, about 1.9 units tall, standing on y = 0. */
 export function starterCharacter(): Character {
   const parts: Part[] = [
-    part('part-1', 'Torso', { kind: 'capsule', a: [0, 0.95, 0], b: [0, 1.35, 0], radius: 0.28 }, 0, false),
+    part('part-1', 'Torso', { kind: 'capsule', a: [0, 0.95, 0], b: [0, 1.35, 0], radius: 0.28, radiusB: 0.28 }, 0, false),
     part('part-2', 'Head', { kind: 'sphere', center: [0, 1.72, 0.02], radius: 0.2 }, 0.1, false),
-    part('part-3', 'Arm', { kind: 'capsule', a: [0.3, 1.42, 0], b: [0.6, 0.98, 0.06], radius: 0.09 }, 0.12, true),
-    part('part-4', 'Leg', { kind: 'capsule', a: [0.14, 0.85, 0], b: [0.16, 0.14, 0], radius: 0.12 }, 0.12, true),
-    part('part-5', 'Foot', { kind: 'capsule', a: [0.16, 0.07, -0.02], b: [0.17, 0.07, 0.14], radius: 0.08 }, 0.06, true),
+    part('part-3', 'Arm', { kind: 'capsule', a: [0.3, 1.42, 0], b: [0.6, 0.98, 0.06], radius: 0.09, radiusB: 0.09 }, 0.12, true),
+    part('part-4', 'Leg', { kind: 'capsule', a: [0.14, 0.85, 0], b: [0.16, 0.14, 0], radius: 0.12, radiusB: 0.12 }, 0.12, true),
+    part('part-5', 'Foot', { kind: 'capsule', a: [0.16, 0.07, -0.02], b: [0.17, 0.07, 0.14], radius: 0.08, radiusB: 0.08 }, 0.06, true),
   ];
   return { format: 'golem', version: 1, name: 'Golem', parts };
 }
@@ -60,7 +61,7 @@ function part(id: string, name: string, shape: Shape, blend: number, mirror: boo
 
 const NEW_SHAPES: Record<ShapeKind, Shape> = {
   sphere: { kind: 'sphere', center: [0, 1.2, 0.35], radius: 0.15 },
-  capsule: { kind: 'capsule', a: [0, 1.0, 0.35], b: [0, 1.3, 0.35], radius: 0.08 },
+  capsule: { kind: 'capsule', a: [0, 1.0, 0.35], b: [0, 1.3, 0.35], radius: 0.08, radiusB: 0.08 },
   ellipsoid: { kind: 'ellipsoid', center: [0, 1.2, 0.35], radii: [0.18, 0.12, 0.1] },
   box: { kind: 'box', center: [0, 1.2, 0.35], size: [0.3, 0.2, 0.16], rounding: 0.03 },
   torus: { kind: 'torus', center: [0, 1.2, 0.35], axis: 'z', radius: 0.12, tube: 0.04 },
@@ -206,7 +207,9 @@ function parseShape(s: unknown, where: string): Shape {
     case 'capsule': {
       const radius = positive('radius');
       if (!isVec3(s.a) || !isVec3(s.b)) throw new Error(`${where}: a and b must be [x, y, z].`);
-      return { kind: 'capsule', a: [...s.a], b: [...s.b], radius };
+      // Files saved before capsules could taper have one radius for both ends.
+      const radiusB = s.radiusB === undefined ? radius : positive('radiusB');
+      return { kind: 'capsule', a: [...s.a], b: [...s.b], radius, radiusB };
     }
     case 'ellipsoid':
       return { kind: 'ellipsoid', center: center(), radii: sizes('radii') };

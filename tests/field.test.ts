@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addPart, createCharacter, updatePart, type Character, type Shape } from '../src/core/character';
 import { compileField, partAt } from '../src/core/field';
-import { sdBox, sdEllipsoid, sdSphere, sdTorus } from '../src/core/sdf';
+import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus } from '../src/core/sdf';
 
 function withShapes(...shapes: { shape: Shape; blend?: number; mirror?: boolean }[]): Character {
   let c = createCharacter();
@@ -27,6 +27,8 @@ describe('compileField', () => {
 
   it('is the distance to the shape, inside a box around it, for every kind of shape', () => {
     const cases: [Shape, number, [number, number, number], [number, number, number]][] = [
+      // A capsule that tapers: each end reaches as far as its own radius.
+      [{ kind: 'capsule', a: [1, 1.8, 3], b: [1.4, 2.4, 3], radius: 0.2, radiusB: 0.1 }, sdCapsule(1.2, 2.1, 3, [1, 1.8, 3], [1.4, 2.4, 3], 0.2, 0.1), [0.8, 1.6, 2.8], [1.5, 2.5, 3.2]],
       [{ kind: 'ellipsoid', center: [1, 2, 3], radii: [0.3, 0.2, 0.1] }, sdEllipsoid(1.2, 2.1, 3, [1, 2, 3], [0.3, 0.2, 0.1]), [0.7, 1.8, 2.9], [1.3, 2.2, 3.1]],
       [{ kind: 'box', center: [1, 2, 3], size: [0.4, 0.2, 0.6], rounding: 0.05 }, sdBox(1.2, 2.1, 3, [1, 2, 3], [0.4, 0.2, 0.6], 0.05), [0.8, 1.9, 2.7], [1.2, 2.1, 3.3]],
       [{ kind: 'torus', center: [1, 2, 3], axis: 'x', radius: 0.5, tube: 0.1 }, sdTorus(1.2, 2.1, 3, [1, 2, 3], 'x', 0.5, 0.1), [0.9, 1.4, 2.4], [1.1, 2.6, 3.6]],
@@ -126,7 +128,7 @@ describe('compileField', () => {
 describe('partAt', () => {
   const c = withShapes(
     { shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } },
-    { shape: { kind: 'capsule', a: [1, 0, 0], b: [2, 0, 0], radius: 0.2 }, mirror: true },
+    { shape: { kind: 'capsule', a: [1, 0, 0], b: [2, 0, 0], radius: 0.2, radiusB: 0.2 }, mirror: true },
   );
 
   it('finds the part whose surface is closest', () => {

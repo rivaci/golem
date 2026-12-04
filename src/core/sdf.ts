@@ -10,8 +10,12 @@ export function sdSphere(x: number, y: number, z: number, center: Vec3, radius: 
   return Math.sqrt(dx * dx + dy * dy + dz * dz) - radius;
 }
 
-/** A capsule is every point within `radius` of the segment [a, b]. */
-export function sdCapsule(x: number, y: number, z: number, a: Vec3, b: Vec3, radius: number): number {
+/**
+ * A capsule from a to b whose radius goes from `ra` at a to `rb` at b: the smallest shape that
+ * wraps a sphere of radius ra around a and a sphere of radius rb around b. Its side is a cone
+ * that touches both spheres; with equal radii it is a cylinder, and the capsule a plain one.
+ */
+export function sdCapsule(x: number, y: number, z: number, a: Vec3, b: Vec3, ra: number, rb: number): number {
   const pax = x - a[0];
   const pay = y - a[1];
   const paz = z - a[2];
@@ -19,12 +23,40 @@ export function sdCapsule(x: number, y: number, z: number, a: Vec3, b: Vec3, rad
   const bay = b[1] - a[1];
   const baz = b[2] - a[2];
   const lengthSq = bax * bax + bay * bay + baz * baz;
-  let t = lengthSq > 0 ? (pax * bax + pay * bay + paz * baz) / lengthSq : 0;
-  t = t < 0 ? 0 : t > 1 ? 1 : t;
-  const dx = pax - bax * t;
-  const dy = pay - bay * t;
-  const dz = paz - baz * t;
-  return Math.sqrt(dx * dx + dy * dy + dz * dz) - radius;
+  const dot = pax * bax + pay * bay + paz * baz;
+  if (ra === rb) {
+    // Equal radii, the usual case and the fastest: the distance to the segment, less the radius.
+    let t = lengthSq > 0 ? dot / lengthSq : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = pax - bax * t;
+    const dy = pay - bay * t;
+    const dz = paz - baz * t;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz) - ra;
+  }
+  const length = Math.sqrt(lengthSq);
+  const toASq = pax * pax + pay * pay + paz * paz;
+  // When one sphere holds the other, the capsule is that sphere.
+  if (length <= Math.abs(ra - rb)) return ra > rb ? Math.sqrt(toASq) - ra : distanceTo(x, y, z, b) - rb;
+  // Work in the plane through the axis and the point: how far the point is along the axis from a,
+  // and how far it is from the axis.
+  const along = dot / length;
+  const across = Math.sqrt(Math.max(toASq - along * along, 0));
+  // The side leans in by the difference of radii over the length; (sin, cos) is its outward normal.
+  const sin = (ra - rb) / length;
+  const cos = Math.sqrt(1 - sin * sin);
+  // How far the point is along the side, from where the side touches sphere a. Beyond either
+  // end of the side, the closest surface is that end's sphere.
+  const side = along * cos - across * sin;
+  if (side <= 0) return Math.sqrt(toASq) - ra;
+  if (side >= length * cos) return distanceTo(x, y, z, b) - rb;
+  return along * sin + across * cos - ra;
+}
+
+function distanceTo(x: number, y: number, z: number, p: Vec3): number {
+  const dx = x - p[0];
+  const dy = y - p[1];
+  const dz = z - p[2];
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
 /**

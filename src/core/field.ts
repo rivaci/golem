@@ -62,7 +62,7 @@ export function shapeDistance(shape: Shape, x: number, y: number, z: number): nu
     case 'sphere':
       return sdSphere(x, y, z, shape.center, shape.radius);
     case 'capsule':
-      return sdCapsule(x, y, z, shape.a, shape.b, shape.radius);
+      return sdCapsule(x, y, z, shape.a, shape.b, shape.radius, shape.radiusB);
     case 'ellipsoid':
       return sdEllipsoid(x, y, z, shape.center, shape.radii);
     case 'box':
@@ -119,10 +119,11 @@ function onMirrorPlane(shape: Shape): boolean {
 /** The smallest box around a shape. */
 function shapeBox(shape: Shape): Box {
   if (shape.kind === 'capsule') {
-    const { a, b, radius } = shape;
+    // The box around the two end spheres: the side between them stays inside it.
+    const { a, b, radius, radiusB } = shape;
     return {
-      min: [0, 1, 2].map((i) => Math.min(a[i], b[i]) - radius) as Vec3,
-      max: [0, 1, 2].map((i) => Math.max(a[i], b[i]) + radius) as Vec3,
+      min: [0, 1, 2].map((i) => Math.min(a[i] - radius, b[i] - radiusB)) as Vec3,
+      max: [0, 1, 2].map((i) => Math.max(a[i] + radius, b[i] + radiusB)) as Vec3,
     };
   }
   const half = halfWidths(shape);

@@ -14,22 +14,63 @@ describe('sdSphere', () => {
   });
 });
 
+/**
+ * A capsule is every sphere swept from one end to the other, its radius changing evenly on the
+ * way, so the distance to it is the smallest distance to one of those spheres. Sampled finely,
+ * this gives the distance by a route that owes nothing to how sdCapsule computes it.
+ */
+function sweptDistance(p: Vec3, a: Vec3, b: Vec3, ra: number, rb: number): number {
+  const steps = 10000;
+  let best = Infinity;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const center = [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * t);
+    best = Math.min(best, Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2]) - (ra + (rb - ra) * t));
+  }
+  return best;
+}
+
 describe('sdCapsule', () => {
   const a: Vec3 = [0, 0, 0];
   const b: Vec3 = [0, 2, 0];
 
   it('is measured from the segment, not only from its ends', () => {
-    expect(sdCapsule(1, 1, 0, a, b, 0.5)).toBeCloseTo(0.5);
-    expect(sdCapsule(0, 1, 0, a, b, 0.5)).toBeCloseTo(-0.5);
+    expect(sdCapsule(1, 1, 0, a, b, 0.5, 0.5)).toBeCloseTo(0.5);
+    expect(sdCapsule(0, 1, 0, a, b, 0.5, 0.5)).toBeCloseTo(-0.5);
   });
 
   it('is rounded beyond both ends', () => {
-    expect(sdCapsule(0, 3, 0, a, b, 0.5)).toBeCloseTo(0.5);
-    expect(sdCapsule(0, -1, 0, a, b, 0.5)).toBeCloseTo(0.5);
+    expect(sdCapsule(0, 3, 0, a, b, 0.5, 0.5)).toBeCloseTo(0.5);
+    expect(sdCapsule(0, -1, 0, a, b, 0.5, 0.5)).toBeCloseTo(0.5);
   });
 
-  it('becomes a sphere when both ends meet', () => {
-    expect(sdCapsule(0.3, 1, 0, a, a, 0.5)).toBeCloseTo(sdSphere(0.3, 1, 0, a, 0.5));
+  it('takes the radius of each end beyond that end', () => {
+    expect(sdCapsule(0, -1, 0, a, b, 0.5, 0.2)).toBeCloseTo(0.5);
+    expect(sdCapsule(0, 3, 0, a, b, 0.5, 0.2)).toBeCloseTo(0.8);
+  });
+
+  it('is the distance to a capsule that tapers or swells, inside and out', () => {
+    const capsules: [Vec3, Vec3, number, number][] = [
+      [a, b, 0.5, 0.2],
+      [[0.1, 0.2, -0.3], [0.6, -0.4, 0.5], 0.1, 0.3],
+      // One end's sphere holds the other's: the capsule is that sphere.
+      [a, [0, 0.2, 0], 0.5, 0.2],
+      [a, [0, 0.2, 0], 0.2, 0.5],
+    ];
+    for (const [ca, cb, ra, rb] of capsules) {
+      for (const x of [-0.7, -0.15, 0.05, 0.35, 0.9]) {
+        for (const y of [-0.6, 0.1, 0.4, 1.3, 2.4]) {
+          for (const z of [-0.25, 0.3]) {
+            expect(sdCapsule(x, y, z, ca, cb, ra, rb)).toBeCloseTo(sweptDistance([x, y, z], ca, cb, ra, rb), 3);
+          }
+        }
+      }
+    }
+  });
+
+  it('becomes the larger sphere when both ends meet', () => {
+    expect(sdCapsule(0.3, 1, 0, a, a, 0.5, 0.5)).toBeCloseTo(sdSphere(0.3, 1, 0, a, 0.5));
+    expect(sdCapsule(0.3, 1, 0, a, a, 0.2, 0.5)).toBeCloseTo(sdSphere(0.3, 1, 0, a, 0.5));
   });
 });
 

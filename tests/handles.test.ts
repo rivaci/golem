@@ -3,7 +3,7 @@ import type { Shape } from '../src/core/character';
 import { handlesOf, moveHandle } from '../src/core/handles';
 
 const sphere: Shape = { kind: 'sphere', center: [0, 1, 0], radius: 0.2 };
-const capsule: Shape = { kind: 'capsule', a: [0, 0, 0], b: [0, 2, 0], radius: 0.1 };
+const capsule: Shape = { kind: 'capsule', a: [0, 0, 0], b: [0, 2, 0], radius: 0.1, radiusB: 0.05 };
 const others: Shape[] = [
   { kind: 'ellipsoid', center: [0, 1, 0], radii: [0.3, 0.2, 0.1] },
   { kind: 'box', center: [0, 1, 0], size: [0.4, 0.3, 0.2], rounding: 0.05 },

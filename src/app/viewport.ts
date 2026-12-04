@@ -21,6 +21,32 @@ const CLICK_TOLERANCE = 5; // pixels the pointer may move and still count as a c
 const HANDLE_GEOMETRY = new THREE.SphereGeometry(0.03, 16, 12);
 const AXIS_VECTORS = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 
+/**
+ * A capsule from the origin up the Y axis to (0, length, 0), of radius ra at the bottom and rb at
+ * the top (Three.js has no tapered capsule): its outline, from pole to pole, turned around the axis.
+ */
+function capsuleGeometry(length: number, ra: number, rb: number): THREE.LatheGeometry {
+  const profile: THREE.Vector2[] = [];
+  // An arc of the sphere of `radius` around (0, y), at angles measured from its bottom pole.
+  const arc = (y: number, radius: number, from: number, to: number) => {
+    for (let i = 0; i <= 12; i++) {
+      const angle = from + ((to - from) * i) / 12;
+      profile.push(new THREE.Vector2(radius * Math.sin(angle), y - radius * Math.cos(angle)));
+    }
+  };
+  if (length <= Math.abs(ra - rb)) {
+    // One end's sphere holds the other: the capsule is that sphere.
+    if (ra > rb) arc(0, ra, 0, Math.PI);
+    else arc(length, rb, 0, Math.PI);
+  } else {
+    // The straight side leaves both spheres at the same angle, which leans with the difference of radii.
+    const leave = Math.PI / 2 + Math.asin((ra - rb) / length);
+    arc(0, ra, 0, leave);
+    arc(length, rb, leave, Math.PI);
+  }
+  return new THREE.LatheGeometry(profile, 24);
+}
+
 /** The 3D view: the character's surface, the selected part's outline and handles, and the camera controls. */
 export class Viewport {
   private readonly container: HTMLElement;
@@ -200,9 +226,9 @@ export class Viewport {
       const b = new THREE.Vector3().fromArray(shape.b);
       const axis = b.clone().sub(a);
       const length = axis.length();
-      this.outline.geometry = new THREE.CapsuleGeometry(shape.radius, length, 8, 24);
-      this.outline.position.copy(a).add(b).multiplyScalar(0.5);
-      const up = new THREE.Vector3(0, 1, 0);
+      this.outline.geometry = capsuleGeometry(length, shape.radius, shape.radiusB);
+      this.outline.position.copy(a);
+      const up = AXIS_VECTORS.y;
       this.outline.quaternion.setFromUnitVectors(up, length > 0 ? axis.divideScalar(length) : up);
     } else {
       this.outline.position.fromArray(shape.center);

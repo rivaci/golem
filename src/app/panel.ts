@@ -130,9 +130,11 @@ export class Panel {
   private sizeFields(kind: Shape['kind']): HTMLElement[] {
     switch (kind) {
       case 'sphere':
+        return [this.shapeSlider<'sphere'>('Radius', 0.02, 0.8, (s) => s.radius, (s, radius) => ({ ...s, radius }))];
       case 'capsule':
         return [
-          this.shapeSlider<'sphere' | 'capsule'>('Radius', 0.02, 0.8, (s) => s.radius, (s, radius) => ({ ...s, radius })),
+          this.shapeSlider<'capsule'>('Radius at A', 0.02, 0.8, (s) => s.radius, (s, radius) => ({ ...s, radius })),
+          this.shapeSlider<'capsule'>('Radius at B', 0.02, 0.8, (s) => s.radiusB, (s, radiusB) => ({ ...s, radiusB })),
         ];
       case 'ellipsoid':
         return ['X', 'Y', 'Z'].map((axis, i) =>

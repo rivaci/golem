@@ -10,6 +10,7 @@ import {
   starterCharacter,
   updatePart,
   type Character,
+  type Shape,
   type ShapeKind,
 } from '../src/core/character';
 
@@ -93,6 +94,7 @@ describe('editing parts', () => {
       a: [0.1, 1, 0.35],
       b: [0.1, 1.3, 0.35],
       radius: 0.08,
+      radiusB: 0.08,
     });
     const box = addPart(createCharacter(), 'box');
     expect(duplicatePart(box.character, box.id).character.parts[1].shape).toEqual({
@@ -136,6 +138,19 @@ describe('character files', () => {
     expect(parseCharacter(serializeCharacter(c))).toEqual(c);
   });
 
+  it('reads back a capsule with a different radius at each end', () => {
+    const added = addPart(createCharacter(), 'capsule');
+    const shape: Shape = { kind: 'capsule', a: [0, 1, 0], b: [0, 1.4, 0.1], radius: 0.09, radiusB: 0.04 };
+    const c = updatePart(added.character, added.id, { shape });
+    expect(parseCharacter(serializeCharacter(c))).toEqual(c);
+  });
+
+  it('reads files saved before capsules could taper, with the same radius at both ends', () => {
+    const old = JSON.parse(serializeCharacter(starterCharacter()));
+    for (const part of old.parts) delete part.shape.radiusB;
+    expect(parseCharacter(JSON.stringify(old))).toEqual(starterCharacter());
+  });
+
   const valid = () => JSON.parse(serializeCharacter(withEveryKind()));
   const cases: [string, (data: any) => unknown, RegExp][] = [
     ['another kind of file', (d) => ({ ...d, format: 'other' }), /not a Golem character/],
@@ -146,6 +161,7 @@ describe('character files', () => {
     ['an unknown shape', (d) => ((d.parts[0].shape.kind = 'cube'), d), /unknown shape "cube"/],
     ['a point with two coordinates', (d) => ((d.parts[1].shape.center = [0, 1]), d), /center must be \[x, y, z\]/],
     ['a capsule with one end', (d) => (delete d.parts[0].shape.b, d), /a and b must be \[x, y, z\]/],
+    ['a capsule with a flat end', (d) => ((d.parts[0].shape.radiusB = 0), d), /radiusB must be a number > 0/],
     ['an ellipsoid with a flat side', (d) => ((d.parts[5].shape.radii[1] = 0), d), /radii must be three numbers > 0/],
     ['a box with two sides', (d) => ((d.parts[6].shape.size = [1, 1]), d), /size must be three numbers > 0/],
     ['a negative rounding', (d) => ((d.parts[6].shape.rounding = -0.1), d), /rounding must be a number ≥ 0/],

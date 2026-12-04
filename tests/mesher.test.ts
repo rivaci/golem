@@ -43,7 +43,7 @@ describe('polygonize', () => {
   });
 
   it('encloses the volume of a capsule', () => {
-    const capsule: ScalarField = (x, y, z) => sdCapsule(x, y, z, [0, -0.5, 0], [0, 0.5, 0], 0.4);
+    const capsule: ScalarField = (x, y, z) => sdCapsule(x, y, z, [0, -0.5, 0], [0, 0.5, 0], 0.4, 0.4);
     const m = polygonize(capsule, { min: [-0.4, -0.9, -0.4], max: [0.4, 0.9, 0.4] }, 48);
     const expected = Math.PI * 0.4 ** 2 * 1 + (4 / 3) * Math.PI * 0.4 ** 3;
     expect(isClosed(m)).toBe(true);
@@ -69,6 +69,18 @@ describe('polygonize', () => {
   });
 });
 
+/**
+ * The volume of a capsule `length` long, tapering from radius ra to rb: a cone frustum between two
+ * spherical caps. Its side meets each end sphere where its slope matches: sin = (ra - rb) / length.
+ */
+function taperedVolume(length: number, ra: number, rb: number): number {
+  const sin = (ra - rb) / length;
+  const cos2 = 1 - sin * sin;
+  const cap = (height: number, r: number) => (Math.PI * height * height * (3 * r - height)) / 3;
+  const frustum = ((Math.PI * length * cos2) / 3) * cos2 * (ra * ra + ra * rb + rb * rb);
+  return frustum + cap(ra * (1 + sin), ra) + cap(rb * (1 - sin), rb);
+}
+
 describe('meshCharacter', () => {
   it('returns an empty mesh for a character without parts', () => {
     const m = meshCharacter(createCharacter(), 48);
@@ -78,6 +90,7 @@ describe('meshCharacter', () => {
 
   it('meshes every kind of shape into a closed piece of the right volume', () => {
     const cases: [Shape, number][] = [
+      [{ kind: 'capsule', a: [0, -0.4, 0], b: [0, 0.4, 0], radius: 0.35, radiusB: 0.15 }, taperedVolume(0.8, 0.35, 0.15)],
       [{ kind: 'ellipsoid', center: [0, 0, 0], radii: [0.5, 0.3, 0.2] }, (4 / 3) * Math.PI * 0.5 * 0.3 * 0.2],
       [{ kind: 'box', center: [0, 0, 0], size: [0.8, 0.5, 0.4], rounding: 0 }, 0.8 * 0.5 * 0.4],
       [{ kind: 'torus', center: [0, 0, 0], axis: 'y', radius: 0.5, tube: 0.15 }, 2 * Math.PI ** 2 * 0.5 * 0.15 ** 2],
