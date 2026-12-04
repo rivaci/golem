@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Part } from '../core/character';
 import { handlesOf, type HandleKey } from '../core/handles';
 import type { Mesh } from '../core/mesher';
@@ -18,6 +19,7 @@ export interface ViewportEvents {
 const ACCENT = 0xc0643b;
 const CLICK_TOLERANCE = 5; // pixels the pointer may move and still count as a click
 const HANDLE_GEOMETRY = new THREE.SphereGeometry(0.03, 16, 12);
+const AXIS_VECTORS = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 
 /** The 3D view: the character's surface, the selected part's outline and handles, and the camera controls. */
 export class Viewport {
@@ -191,11 +193,9 @@ export class Viewport {
   private updateOutline(part: Part): void {
     const shape = part.shape;
     this.outline.geometry.dispose();
-    if (shape.kind === 'sphere') {
-      this.outline.geometry = new THREE.SphereGeometry(shape.radius, 24, 16);
-      this.outline.position.fromArray(shape.center);
-      this.outline.quaternion.identity();
-    } else {
+    this.outline.quaternion.identity();
+    this.outline.scale.set(1, 1, 1);
+    if (shape.kind === 'capsule') {
       const a = new THREE.Vector3().fromArray(shape.a);
       const b = new THREE.Vector3().fromArray(shape.b);
       const axis = b.clone().sub(a);
@@ -204,6 +204,25 @@ export class Viewport {
       this.outline.position.copy(a).add(b).multiplyScalar(0.5);
       const up = new THREE.Vector3(0, 1, 0);
       this.outline.quaternion.setFromUnitVectors(up, length > 0 ? axis.divideScalar(length) : up);
+    } else {
+      this.outline.position.fromArray(shape.center);
+      switch (shape.kind) {
+        case 'sphere':
+          this.outline.geometry = new THREE.SphereGeometry(shape.radius, 24, 16);
+          break;
+        case 'ellipsoid':
+          this.outline.geometry = new THREE.SphereGeometry(1, 24, 16);
+          this.outline.scale.fromArray(shape.radii);
+          break;
+        case 'box':
+          this.outline.geometry = new RoundedBoxGeometry(...shape.size, 2, shape.rounding);
+          break;
+        case 'torus':
+          // Three.js builds its torus around the Z axis.
+          this.outline.geometry = new THREE.TorusGeometry(shape.radius, shape.tube, 12, 32);
+          this.outline.quaternion.setFromUnitVectors(AXIS_VECTORS.z, AXIS_VECTORS[shape.axis]);
+          break;
+      }
     }
     this.outline.visible = true;
   }

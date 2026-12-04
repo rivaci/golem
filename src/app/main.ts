@@ -5,6 +5,7 @@ import {
   serializeCharacter,
   starterCharacter,
   type Character,
+  type ShapeKind,
 } from '../core/character';
 import { Editor } from '../core/editor';
 import { partAt } from '../core/field';
@@ -25,6 +26,8 @@ const resolutionSelect = $<HTMLSelectElement>('#resolution');
 const fileInput = $<HTMLInputElement>('#file-input');
 const statusBar = $<HTMLElement>('#status');
 const emptyHint = $<HTMLElement>('#empty-hint');
+const addButton = $<HTMLButtonElement>('#add-button');
+const addMenu = $<HTMLElement>('#add-menu');
 
 const viewport = startViewport();
 const panel = new Panel($('#panel'), editor);
@@ -164,8 +167,6 @@ fileInput.addEventListener('change', async () => {
 // ── Toolbar and keyboard ─────────────────────────────────────────────────────────────────
 
 const actions: Record<string, () => void> = {
-  'add-sphere': () => editor.addPart('sphere'),
-  'add-capsule': () => editor.addPart('capsule'),
   duplicate: () => editor.duplicateSelected(),
   delete: () => editor.removeSelected(),
   undo: () => editor.undo(),
@@ -195,9 +196,25 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-a
   button.addEventListener('click', () => actions[action]());
 }
 
+// The "+ Add part" menu opens right under its button.
+addMenu.addEventListener('beforetoggle', (event) => {
+  if ((event as ToggleEvent).newState !== 'open') return;
+  const { left, bottom } = addButton.getBoundingClientRect();
+  addMenu.style.left = `${left}px`;
+  addMenu.style.top = `${bottom + 4}px`;
+});
+for (const item of addMenu.querySelectorAll<HTMLButtonElement>('button[data-kind]')) {
+  item.addEventListener('click', () => {
+    addMenu.hidePopover();
+    editor.addPart(item.dataset.kind as ShapeKind);
+  });
+}
+
 resolutionSelect.addEventListener('change', scheduleRemesh);
 
 window.addEventListener('keydown', (event) => {
+  // While the menu is open, Escape closes it rather than deselecting.
+  if (addMenu.matches(':popover-open')) return;
   const target = event.target as HTMLElement;
   if (target.closest('input, select, textarea')) return;
   const ctrl = event.ctrlKey || event.metaKey;

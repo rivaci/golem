@@ -1,6 +1,8 @@
 /** A point or a direction in 3D space, as [x, y, z]. Y points up. */
 export type Vec3 = [number, number, number];
 
+export type Axis = 'x' | 'y' | 'z';
+
 export function isVec3(value: unknown): value is Vec3 {
   return (
     Array.isArray(value) &&

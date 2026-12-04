@@ -1,17 +1,31 @@
 import type { Part, PartPatch, Shape } from '../core/character';
 import type { Editor } from '../core/editor';
 import { handlesOf, moveHandle } from '../core/handles';
-import type { Vec3 } from '../core/vec3';
+import type { Axis, Vec3 } from '../core/vec3';
 
 /** Keeps one input in step with the selected part. */
 interface Binding {
-  input: HTMLInputElement;
+  input: HTMLInputElement | HTMLSelectElement;
   read(part: Part): string | boolean;
   /** Shown next to a slider. */
   output?: HTMLOutputElement;
 }
 
-const LABELS: Record<Shape['kind'], string> = { sphere: 'Sphere', capsule: 'Capsule' };
+type ShapeOf<K extends Shape['kind']> = Extract<Shape, { kind: K }>;
+
+const LABELS: Record<Shape['kind'], string> = {
+  sphere: 'Sphere',
+  capsule: 'Capsule',
+  ellipsoid: 'Ellipsoid',
+  box: 'Box',
+  torus: 'Torus',
+};
+
+const AXES: [Axis, string][] = [
+  ['x', 'X (side to side)'],
+  ['y', 'Y (up and down)'],
+  ['z', 'Z (front to back)'],
+];
 
 /** The side panel: the character's name, its list of parts, and the properties of the selected part. */
 export class Panel {
@@ -77,7 +91,7 @@ export class Panel {
         const value = binding.read(selectedPart);
         if (binding.output) binding.output.value = String(value);
         if (binding.input === document.activeElement) continue; // don't fight the user's typing or dragging
-        if (typeof value === 'boolean') binding.input.checked = value;
+        if (typeof value === 'boolean') (binding.input as HTMLInputElement).checked = value;
         else binding.input.value = value;
       }
       if (this.moveButtons) {
@@ -96,13 +110,13 @@ export class Panel {
       return;
     }
     const fields: HTMLElement[] = [this.textField('Name', (p) => p.name, (name) => ({ name }))];
-    if (part.shape.kind === 'sphere') {
-      fields.push(this.pointField('Center', 'center'));
-    } else {
+    if (part.shape.kind === 'capsule') {
       fields.push(this.pointField('End A', 'a'), this.pointField('End B', 'b'));
+    } else {
+      fields.push(this.pointField('Center', 'center'));
     }
     fields.push(
-      this.sliderField('Radius', 0.02, 0.8, (p) => p.shape.radius, (p, radius) => ({ shape: { ...p.shape, radius } })),
+      ...this.sizeFields(part.shape.kind),
       this.sliderField('Blend', 0, 0.4, (p) => p.blend, (_, blend) => ({ blend })),
       this.orderField(),
       this.checkboxField('Mirror left/right', (p) => p.mirror, (mirror) => ({ mirror })),
@@ -110,6 +124,71 @@ export class Panel {
       this.checkboxField('Locked in the 3D view', (p) => p.locked, (locked) => ({ locked })),
     );
     this.properties.replaceChildren(...fields);
+  }
+
+  /** The fields that set the size of the shape, which depend on its kind. */
+  private sizeFields(kind: Shape['kind']): HTMLElement[] {
+    switch (kind) {
+      case 'sphere':
+      case 'capsule':
+        return [
+          this.shapeSlider<'sphere' | 'capsule'>('Radius', 0.02, 0.8, (s) => s.radius, (s, radius) => ({ ...s, radius })),
+        ];
+      case 'ellipsoid':
+        return ['X', 'Y', 'Z'].map((axis, i) =>
+          this.shapeSlider<'ellipsoid'>(`Radius ${axis}`, 0.02, 0.8, (s) => s.radii[i], (s, n) => ({
+            ...s,
+            radii: withComponent(s.radii, i, n),
+          })),
+        );
+      case 'box':
+        return [
+          ...['Width', 'Height', 'Depth'].map((label, i) =>
+            this.shapeSlider<'box'>(label, 0.04, 1.6, (s) => s.size[i], (s, n) => ({
+              ...s,
+              size: withComponent(s.size, i, n),
+            })),
+          ),
+          this.shapeSlider<'box'>('Rounding', 0, 0.4, (s) => s.rounding, (s, rounding) => ({ ...s, rounding })),
+        ];
+      case 'torus':
+        return [
+          this.axisField(),
+          this.shapeSlider<'torus'>('Radius', 0.02, 0.8, (s) => s.radius, (s, radius) => ({ ...s, radius })),
+          this.shapeSlider<'torus'>('Tube radius', 0.01, 0.4, (s) => s.tube, (s, tube) => ({ ...s, tube })),
+        ];
+    }
+  }
+
+  /**
+   * A slider for one dimension of a shape of kind K. The form is rebuilt whenever the selected
+   * shape changes kind, so the shape it reads and writes is always of that kind.
+   */
+  private shapeSlider<K extends Shape['kind']>(
+    label: string,
+    min: number,
+    max: number,
+    read: (shape: ShapeOf<K>) => number,
+    write: (shape: ShapeOf<K>, value: number) => Shape,
+  ): HTMLElement {
+    return this.sliderField(
+      label,
+      min,
+      max,
+      (p) => read(p.shape as ShapeOf<K>),
+      (p, value) => ({ shape: write(p.shape as ShapeOf<K>, value) }),
+    );
+  }
+
+  /** Which way the hole of a torus runs. */
+  private axisField(): HTMLElement {
+    const select = el('select', {}, ...AXES.map(([value, label]) => el('option', { value }, label)));
+    select.addEventListener('change', () => {
+      const shape = this.editor.selectedPart?.shape;
+      if (shape?.kind === 'torus') this.editor.updateSelected({ shape: { ...shape, axis: select.value as Axis } });
+    });
+    this.bindings.push({ input: select, read: (p) => (p.shape as ShapeOf<'torus'>).axis });
+    return el('label', { className: 'field' }, el('span', {}, 'Hole along'), select);
   }
 
   /** A part melts into the parts listed before it, so its place in the list matters. */
@@ -180,6 +259,13 @@ export class Panel {
     this.bindings.push({ input, read });
     return el('label', { className: 'check' }, input, el('span', {}, label));
   }
+}
+
+/** A copy of `v` with its component `i` set to `n`. */
+function withComponent(v: Vec3, i: number, n: number): Vec3 {
+  const copy: Vec3 = [...v];
+  copy[i] = n;
+  return copy;
 }
 
 function format(n: number): string {

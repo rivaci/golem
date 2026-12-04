@@ -123,6 +123,26 @@ select {
   padding: 5px 8px;
 }
 
+/* Add part menu, a popover placed under its button by main.ts */
+
+.menu {
+  inset: auto;
+  min-width: 140px;
+  margin: 0;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-color: transparent;
+}
+
 /* Layout */
 
 main {

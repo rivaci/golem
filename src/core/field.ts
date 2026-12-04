@@ -1,5 +1,5 @@
 import type { Character, Shape } from './character';
-import { sdCapsule, sdSphere, smoothMin } from './sdf';
+import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus, smoothMin } from './sdf';
 import { mirrorX, type Vec3 } from './vec3';
 
 export type ScalarField = (x: number, y: number, z: number) => number;
@@ -58,9 +58,18 @@ export function partAt(character: Character, point: Vec3): string | null {
 }
 
 export function shapeDistance(shape: Shape, x: number, y: number, z: number): number {
-  return shape.kind === 'sphere'
-    ? sdSphere(x, y, z, shape.center, shape.radius)
-    : sdCapsule(x, y, z, shape.a, shape.b, shape.radius);
+  switch (shape.kind) {
+    case 'sphere':
+      return sdSphere(x, y, z, shape.center, shape.radius);
+    case 'capsule':
+      return sdCapsule(x, y, z, shape.a, shape.b, shape.radius);
+    case 'ellipsoid':
+      return sdEllipsoid(x, y, z, shape.center, shape.radii);
+    case 'box':
+      return sdBox(x, y, z, shape.center, shape.size, shape.rounding);
+    case 'torus':
+      return sdTorus(x, y, z, shape.center, shape.axis, shape.radius, shape.tube);
+  }
 }
 
 function primitiveDistance(prim: Primitive, x: number, y: number, z: number): number {
@@ -91,18 +100,56 @@ function primitives(character: Character): Primitive[] {
  */
 function limitCopyBlend(shape: Shape, blend: number): number {
   // No point of the copy is further than this from the part, and the other way round.
-  const x = shape.kind === 'sphere' ? Math.abs(shape.center[0]) : Math.max(Math.abs(shape.a[0]), Math.abs(shape.b[0]));
+  const x = shape.kind === 'capsule' ? Math.max(Math.abs(shape.a[0]), Math.abs(shape.b[0])) : Math.abs(shape.center[0]);
   return Math.min(blend, 2 * x);
 }
 
+// Shapes placed by their center are aligned with the axes, so each is symmetric across the
+// plane x = center x: mirroring it only moves its center.
 function mirrorShape(shape: Shape): Shape {
-  return shape.kind === 'sphere'
-    ? { ...shape, center: mirrorX(shape.center) }
-    : { ...shape, a: mirrorX(shape.a), b: mirrorX(shape.b) };
+  return shape.kind === 'capsule'
+    ? { ...shape, a: mirrorX(shape.a), b: mirrorX(shape.b) }
+    : { ...shape, center: mirrorX(shape.center) };
 }
 
 function onMirrorPlane(shape: Shape): boolean {
-  return shape.kind === 'sphere' ? shape.center[0] === 0 : shape.a[0] === 0 && shape.b[0] === 0;
+  return shape.kind === 'capsule' ? shape.a[0] === 0 && shape.b[0] === 0 : shape.center[0] === 0;
+}
+
+/** The smallest box around a shape. */
+function shapeBox(shape: Shape): Box {
+  if (shape.kind === 'capsule') {
+    const { a, b, radius } = shape;
+    return {
+      min: [0, 1, 2].map((i) => Math.min(a[i], b[i]) - radius) as Vec3,
+      max: [0, 1, 2].map((i) => Math.max(a[i], b[i]) + radius) as Vec3,
+    };
+  }
+  const half = halfWidths(shape);
+  return {
+    min: [0, 1, 2].map((i) => shape.center[i] - half[i]) as Vec3,
+    max: [0, 1, 2].map((i) => shape.center[i] + half[i]) as Vec3,
+  };
+}
+
+/** How far a shape placed by its center reaches from it, along X, Y and Z. */
+function halfWidths(shape: Exclude<Shape, { kind: 'capsule' }>): Vec3 {
+  switch (shape.kind) {
+    case 'sphere':
+      return [shape.radius, shape.radius, shape.radius];
+    case 'ellipsoid':
+      return shape.radii;
+    case 'box':
+      return [shape.size[0] / 2, shape.size[1] / 2, shape.size[2] / 2];
+    case 'torus': {
+      const outer = shape.radius + shape.tube;
+      return [
+        shape.axis === 'x' ? shape.tube : outer,
+        shape.axis === 'y' ? shape.tube : outer,
+        shape.axis === 'z' ? shape.tube : outer,
+      ];
+    }
+  }
 }
 
 function boundsOf(prims: Primitive[]): Box {
@@ -111,12 +158,10 @@ function boundsOf(prims: Primitive[]): Box {
   let bulge = 0;
   for (const prim of prims) {
     for (const shape of shapesOf(prim)) {
-      const points = shape.kind === 'sphere' ? [shape.center] : [shape.a, shape.b];
-      for (const p of points) {
-        for (let i = 0; i < 3; i++) {
-          min[i] = Math.min(min[i], p[i] - shape.radius);
-          max[i] = Math.max(max[i], p[i] + shape.radius);
-        }
+      const box = shapeBox(shape);
+      for (let i = 0; i < 3; i++) {
+        min[i] = Math.min(min[i], box.min[i]);
+        max[i] = Math.max(max[i], box.max[i]);
       }
     }
     bulge = Math.max(bulge, prim.blend / 4); // see smoothMin

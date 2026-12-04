@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCharacter, starterCharacter } from '../src/core/character';
+import { addPart, createCharacter, starterCharacter, updatePart, type Shape } from '../src/core/character';
 import type { Box, ScalarField } from '../src/core/field';
 import { meshCharacter, polygonize } from '../src/core/mesher';
 import { sdCapsule, sdSphere } from '../src/core/sdf';
@@ -74,6 +74,21 @@ describe('meshCharacter', () => {
     const m = meshCharacter(createCharacter(), 48);
     expect(m.positions.length).toBe(0);
     expect(m.indices.length).toBe(0);
+  });
+
+  it('meshes every kind of shape into a closed piece of the right volume', () => {
+    const cases: [Shape, number][] = [
+      [{ kind: 'ellipsoid', center: [0, 0, 0], radii: [0.5, 0.3, 0.2] }, (4 / 3) * Math.PI * 0.5 * 0.3 * 0.2],
+      [{ kind: 'box', center: [0, 0, 0], size: [0.8, 0.5, 0.4], rounding: 0 }, 0.8 * 0.5 * 0.4],
+      [{ kind: 'torus', center: [0, 0, 0], axis: 'y', radius: 0.5, tube: 0.15 }, 2 * Math.PI ** 2 * 0.5 * 0.15 ** 2],
+    ];
+    for (const [shape, expected] of cases) {
+      const added = addPart(createCharacter(), shape.kind);
+      const m = meshCharacter(updatePart(added.character, added.id, { shape }), 64);
+      expect(isClosed(m)).toBe(true);
+      expect(pieceCount(m)).toBe(1);
+      expect(volume(m) / expected).toBeCloseTo(1, 1);
+    }
   });
 
   it('meshes the starter golem as a single closed piece', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sdCapsule, sdSphere, smoothMin } from '../src/core/sdf';
+import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus, smoothMin } from '../src/core/sdf';
 import type { Vec3 } from '../src/core/vec3';
 
 describe('sdSphere', () => {
@@ -30,6 +30,87 @@ describe('sdCapsule', () => {
 
   it('becomes a sphere when both ends meet', () => {
     expect(sdCapsule(0.3, 1, 0, a, a, 0.5)).toBeCloseTo(sdSphere(0.3, 1, 0, a, 0.5));
+  });
+});
+
+describe('sdEllipsoid', () => {
+  const center: Vec3 = [0, 0, 0];
+  const radii: Vec3 = [0.3, 0.2, 0.1];
+
+  it('is zero at the end of each of its radii', () => {
+    expect(sdEllipsoid(0.3, 0, 0, center, radii)).toBeCloseTo(0);
+    expect(sdEllipsoid(0, -0.2, 0, center, radii)).toBeCloseTo(0);
+    expect(sdEllipsoid(0, 0, 0.1, center, radii)).toBeCloseTo(0);
+  });
+
+  it('is the exact distance along its axes', () => {
+    expect(sdEllipsoid(0.5, 0, 0, center, radii)).toBeCloseTo(0.2);
+    expect(sdEllipsoid(0, 0, -0.4, center, radii)).toBeCloseTo(0.3);
+  });
+
+  it('is negative inside, down to its smallest radius at the center', () => {
+    expect(sdEllipsoid(0.1, 0.1, 0, center, radii)).toBeLessThan(0);
+    expect(sdEllipsoid(0, 0, 0, center, radii)).toBeCloseTo(-0.1);
+  });
+
+  it('becomes a sphere when its radii are equal', () => {
+    for (const [x, y, z] of [[0.1, 0.2, 0.3], [1, -1, 0.5], [0, 0.05, 0]]) {
+      expect(sdEllipsoid(x, y, z, [0, 0, 0.1], [0.4, 0.4, 0.4])).toBeCloseTo(sdSphere(x, y, z, [0, 0, 0.1], 0.4));
+    }
+  });
+});
+
+describe('sdBox', () => {
+  const center: Vec3 = [0, 0, 0];
+
+  it('is the exact distance to its faces', () => {
+    const size: Vec3 = [2, 1, 0.5];
+    expect(sdBox(1, 0, 0, center, size, 0)).toBeCloseTo(0);
+    expect(sdBox(1.5, 0, 0, center, size, 0)).toBeCloseTo(0.5);
+    expect(sdBox(0, 0, 0, center, size, 0)).toBeCloseTo(-0.25);
+  });
+
+  it('is measured from its corners beyond them', () => {
+    expect(sdBox(2, 2, 0, center, [2, 2, 2], 0)).toBeCloseTo(Math.SQRT2);
+  });
+
+  it('rounds its edges and corners, without moving its faces', () => {
+    expect(sdBox(1, 0, 0, center, [2, 2, 2], 0.2)).toBeCloseTo(0);
+    // The sharp corner (1, 1, 1) is now outside, by the corner's distance to the rounded surface.
+    expect(sdBox(1, 1, 1, center, [2, 2, 2], 0.2)).toBeCloseTo(0.2 * (Math.sqrt(3) - 1));
+  });
+
+  it('never rounds more than half its smallest side', () => {
+    const size: Vec3 = [1, 1, 0.2];
+    expect(sdBox(0.5, 0, 0, center, size, 0.5)).toBeCloseTo(0);
+    expect(sdBox(0, 0, 0.1, center, size, 0.5)).toBeCloseTo(0);
+  });
+});
+
+describe('sdTorus', () => {
+  const center: Vec3 = [0, 0, 0];
+
+  it('is measured from the circle through the middle of its tube', () => {
+    expect(sdTorus(1, 0, 0, center, 'y', 1, 0.25)).toBeCloseTo(-0.25);
+    expect(sdTorus(0, 0, -1.25, center, 'y', 1, 0.25)).toBeCloseTo(0);
+    expect(sdTorus(1, 0.25, 0, center, 'y', 1, 0.25)).toBeCloseTo(0);
+  });
+
+  it('leaves a hole around its axis', () => {
+    expect(sdTorus(0, 0, 0, center, 'y', 1, 0.25)).toBeCloseTo(0.75);
+    expect(sdTorus(0, 0.5, 0, center, 'y', 1, 0.25)).toBeGreaterThan(0);
+  });
+
+  it('turns its hole towards the axis it is given', () => {
+    // Facing Z, the ring stands up in the XY plane; facing X, in the YZ plane.
+    expect(sdTorus(0, 1, 0, center, 'z', 1, 0.25)).toBeCloseTo(-0.25);
+    expect(sdTorus(0, 0, 1, center, 'z', 1, 0.25)).toBeCloseTo(Math.SQRT2 - 0.25);
+    expect(sdTorus(0, 0, 1, center, 'x', 1, 0.25)).toBeCloseTo(-0.25);
+    expect(sdTorus(1, 0, 0, center, 'x', 1, 0.25)).toBeCloseTo(Math.SQRT2 - 0.25);
+  });
+
+  it('is measured from its center', () => {
+    expect(sdTorus(2, 3, 1, [1, 3, 1], 'y', 1, 0.25)).toBeCloseTo(-0.25);
   });
 });
 

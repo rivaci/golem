@@ -1,8 +1,15 @@
-import { isVec3, type Vec3 } from './vec3';
+import { isVec3, type Axis, type Vec3 } from './vec3';
 
+/** A capsule points anywhere through its two ends; the other shapes are placed by their center, aligned with the axes. */
 export type Shape =
   | { kind: 'sphere'; center: Vec3; radius: number }
-  | { kind: 'capsule'; a: Vec3; b: Vec3; radius: number };
+  | { kind: 'capsule'; a: Vec3; b: Vec3; radius: number }
+  /** `radii` are its half-widths along X, Y and Z. */
+  | { kind: 'ellipsoid'; center: Vec3; radii: Vec3 }
+  /** `size` is its width, height and depth; `rounding` the radius of its rounded edges. */
+  | { kind: 'box'; center: Vec3; size: Vec3; rounding: number }
+  /** A ring whose hole runs along `axis`: `radius` reaches the middle of its tube, `tube` is the tube's radius. */
+  | { kind: 'torus'; center: Vec3; axis: Axis; radius: number; tube: number };
 
 export type ShapeKind = Shape['kind'];
 
@@ -54,9 +61,18 @@ function part(id: string, name: string, shape: Shape, blend: number, mirror: boo
 const NEW_SHAPES: Record<ShapeKind, Shape> = {
   sphere: { kind: 'sphere', center: [0, 1.2, 0.35], radius: 0.15 },
   capsule: { kind: 'capsule', a: [0, 1.0, 0.35], b: [0, 1.3, 0.35], radius: 0.08 },
+  ellipsoid: { kind: 'ellipsoid', center: [0, 1.2, 0.35], radii: [0.18, 0.12, 0.1] },
+  box: { kind: 'box', center: [0, 1.2, 0.35], size: [0.3, 0.2, 0.16], rounding: 0.03 },
+  torus: { kind: 'torus', center: [0, 1.2, 0.35], axis: 'z', radius: 0.12, tube: 0.04 },
 };
 
-const KIND_LABELS: Record<ShapeKind, string> = { sphere: 'Sphere', capsule: 'Capsule' };
+const KIND_LABELS: Record<ShapeKind, string> = {
+  sphere: 'Sphere',
+  capsule: 'Capsule',
+  ellipsoid: 'Ellipsoid',
+  box: 'Box',
+  torus: 'Torus',
+};
 
 /** Adds a part of the given kind, with default dimensions, in front of the body. */
 export function addPart(character: Character, kind: ShapeKind): { character: Character; id: string } {
@@ -90,9 +106,9 @@ export function duplicatePart(character: Character, id: string): { character: Ch
 
 function moveShape(shape: Shape, by: Vec3): Shape {
   const move = (p: Vec3): Vec3 => [p[0] + by[0], p[1] + by[1], p[2] + by[2]];
-  return shape.kind === 'sphere'
-    ? { ...shape, center: move(shape.center) }
-    : { ...shape, a: move(shape.a), b: move(shape.b) };
+  return shape.kind === 'capsule'
+    ? { ...shape, a: move(shape.a), b: move(shape.b) }
+    : { ...shape, center: move(shape.center) };
 }
 
 export function updatePart(character: Character, id: string, patch: PartPatch): Character {
@@ -170,14 +186,36 @@ function parsePart(p: unknown, where: string, ids: Set<string>): Part {
 
 function parseShape(s: unknown, where: string): Shape {
   if (!isObject(s)) throw new Error(`${where} has no shape.`);
-  if (!isFiniteNumber(s.radius) || s.radius <= 0) throw new Error(`${where}: radius must be a number > 0.`);
+  const positive = (key: string): number => {
+    const n = s[key];
+    if (!isFiniteNumber(n) || n <= 0) throw new Error(`${where}: ${key} must be a number > 0.`);
+    return n;
+  };
+  const center = (): Vec3 => {
+    if (!isVec3(s.center)) throw new Error(`${where}: center must be [x, y, z].`);
+    return [...s.center];
+  };
+  const sizes = (key: string): Vec3 => {
+    const v = s[key];
+    if (!isVec3(v) || v.some((n) => n <= 0)) throw new Error(`${where}: ${key} must be three numbers > 0.`);
+    return [...v];
+  };
   switch (s.kind) {
     case 'sphere':
-      if (!isVec3(s.center)) throw new Error(`${where}: center must be [x, y, z].`);
-      return { kind: 'sphere', center: [...s.center], radius: s.radius };
-    case 'capsule':
+      return { kind: 'sphere', center: center(), radius: positive('radius') };
+    case 'capsule': {
+      const radius = positive('radius');
       if (!isVec3(s.a) || !isVec3(s.b)) throw new Error(`${where}: a and b must be [x, y, z].`);
-      return { kind: 'capsule', a: [...s.a], b: [...s.b], radius: s.radius };
+      return { kind: 'capsule', a: [...s.a], b: [...s.b], radius };
+    }
+    case 'ellipsoid':
+      return { kind: 'ellipsoid', center: center(), radii: sizes('radii') };
+    case 'box':
+      if (!isFiniteNumber(s.rounding) || s.rounding < 0) throw new Error(`${where}: rounding must be a number ≥ 0.`);
+      return { kind: 'box', center: center(), size: sizes('size'), rounding: s.rounding };
+    case 'torus':
+      if (s.axis !== 'x' && s.axis !== 'y' && s.axis !== 'z') throw new Error(`${where}: axis must be "x", "y" or "z".`);
+      return { kind: 'torus', center: center(), axis: s.axis, radius: positive('radius'), tube: positive('tube') };
     default:
       throw new Error(`${where}: unknown shape "${String(s.kind)}".`);
   }

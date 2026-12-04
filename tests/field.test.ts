@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addPart, createCharacter, updatePart, type Character, type Shape } from '../src/core/character';
 import { compileField, partAt } from '../src/core/field';
-import { sdSphere } from '../src/core/sdf';
+import { sdBox, sdEllipsoid, sdSphere, sdTorus } from '../src/core/sdf';
 
 function withShapes(...shapes: { shape: Shape; blend?: number; mirror?: boolean }[]): Character {
   let c = createCharacter();
@@ -25,6 +25,24 @@ describe('compileField', () => {
     expect(bounds).toEqual({ min: [0.5, 1.5, 2.5], max: [1.5, 2.5, 3.5] });
   });
 
+  it('is the distance to the shape, inside a box around it, for every kind of shape', () => {
+    const cases: [Shape, number, [number, number, number], [number, number, number]][] = [
+      [{ kind: 'ellipsoid', center: [1, 2, 3], radii: [0.3, 0.2, 0.1] }, sdEllipsoid(1.2, 2.1, 3, [1, 2, 3], [0.3, 0.2, 0.1]), [0.7, 1.8, 2.9], [1.3, 2.2, 3.1]],
+      [{ kind: 'box', center: [1, 2, 3], size: [0.4, 0.2, 0.6], rounding: 0.05 }, sdBox(1.2, 2.1, 3, [1, 2, 3], [0.4, 0.2, 0.6], 0.05), [0.8, 1.9, 2.7], [1.2, 2.1, 3.3]],
+      [{ kind: 'torus', center: [1, 2, 3], axis: 'x', radius: 0.5, tube: 0.1 }, sdTorus(1.2, 2.1, 3, [1, 2, 3], 'x', 0.5, 0.1), [0.9, 1.4, 2.4], [1.1, 2.6, 3.6]],
+      [{ kind: 'torus', center: [1, 2, 3], axis: 'y', radius: 0.5, tube: 0.1 }, sdTorus(1.2, 2.1, 3, [1, 2, 3], 'y', 0.5, 0.1), [0.4, 1.9, 2.4], [1.6, 2.1, 3.6]],
+      [{ kind: 'torus', center: [1, 2, 3], axis: 'z', radius: 0.5, tube: 0.1 }, sdTorus(1.2, 2.1, 3, [1, 2, 3], 'z', 0.5, 0.1), [0.4, 1.4, 2.9], [1.6, 2.6, 3.1]],
+    ];
+    for (const [shape, distance, min, max] of cases) {
+      const { field, bounds } = compileField(withShapes({ shape }));
+      expect(field(1.2, 2.1, 3)).toBeCloseTo(distance);
+      for (let i = 0; i < 3; i++) {
+        expect(bounds?.min[i]).toBeCloseTo(min[i]);
+        expect(bounds?.max[i]).toBeCloseTo(max[i]);
+      }
+    }
+  });
+
   it('adds the mirrored copy of a mirrored part', () => {
     const { field, bounds } = compileField(
       withShapes({ shape: { kind: 'sphere', center: [1, 0, 0], radius: 0.5 }, mirror: true }),
@@ -33,11 +51,27 @@ describe('compileField', () => {
     expect(bounds?.min[0]).toBeCloseTo(-1.5);
   });
 
+  it('mirrors every kind of shape', () => {
+    const { field, bounds } = compileField(
+      withShapes({ shape: { kind: 'box', center: [0.5, 0, 0], size: [0.4, 0.2, 0.2], rounding: 0 }, mirror: true }),
+    );
+    expect(field(-0.7, 0, 0)).toBeCloseTo(0);
+    expect(field(-0.3, 0, 0)).toBeCloseTo(0);
+    expect(bounds?.min[0]).toBeCloseTo(-0.7);
+  });
+
   it('does not double a mirrored part that sits on the mirror plane', () => {
     const { field } = compileField(
       withShapes({ shape: { kind: 'sphere', center: [0, 0, 0], radius: 1 }, mirror: true, blend: 0.4 }),
     );
     expect(field(1, 0, 0)).toBeCloseTo(0);
+  });
+
+  it('does not double a torus that sits on the mirror plane', () => {
+    const { field } = compileField(
+      withShapes({ shape: { kind: 'torus', center: [0, 0, 0], axis: 'z', radius: 0.5, tube: 0.1 }, mirror: true, blend: 0.4 }),
+    );
+    expect(field(0.6, 0, 0)).toBeCloseTo(0);
   });
 
   it('does not swell a mirrored part that sits near the mirror plane', () => {

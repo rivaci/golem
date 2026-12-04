@@ -3,9 +3,10 @@
 Each item is meant to be done on its own, and comes with tests.
 Effort: `S` an evening, `M` a weekend, `L` several sessions.
 
-A few items need another one first, and say so. Any item that adds to the file format
-(a new shape, a color, bones…) needs *Migrate older file versions* (section 6) first,
-or files saved today will no longer open.
+A few items need another one first, and say so. Additions to the file format must keep
+older files opening: a new field gets a default when it is missing, and a new kind of shape
+leaves older files as they are. Changing what an existing field means needs
+*Migrate older file versions* (section 6) first.
 
 ## Done (v0.1)
 
@@ -28,7 +29,7 @@ or files saved today will no longer open.
 - [x] `S` Duplicate a part
 - [x] `S` Reorder parts (the order decides how blends stack up)
 - [x] `S` Hide and lock parts
-- [ ] `M` More shapes: ellipsoid, rounded box, torus
+- [x] `M` More shapes: ellipsoid, rounded box, torus
 - [ ] `M` Tapered capsule (a different radius at each end), for limbs and fingers
 - [ ] `M` Carving parts, subtracted with a smooth difference (eye sockets, mouths)
 - [ ] `M` Let the field tell how much each part contributes at a point, not only the distance

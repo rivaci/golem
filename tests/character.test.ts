@@ -9,7 +9,16 @@ import {
   serializeCharacter,
   starterCharacter,
   updatePart,
+  type Character,
+  type ShapeKind,
 } from '../src/core/character';
+
+/** The starter golem, with one part of each kind added after it. */
+function withEveryKind(): Character {
+  let c = starterCharacter();
+  for (const kind of ['ellipsoid', 'box', 'torus'] as ShapeKind[]) c = addPart(c, kind).character;
+  return c;
+}
 
 describe('editing parts', () => {
   it('gives new parts unique ids and numbered names', () => {
@@ -18,6 +27,15 @@ describe('editing parts', () => {
     const third = addPart(second.character, 'capsule');
     expect([first.id, second.id, third.id]).toEqual(['part-1', 'part-2', 'part-3']);
     expect(third.character.parts.map((p) => p.name)).toEqual(['Sphere 1', 'Sphere 2', 'Capsule 1']);
+  });
+
+  it('adds every kind of shape', () => {
+    const added = withEveryKind().parts.slice(5);
+    expect(added.map((p) => [p.name, p.shape.kind])).toEqual([
+      ['Ellipsoid 1', 'ellipsoid'],
+      ['Box 1', 'box'],
+      ['Torus 1', 'torus'],
+    ]);
   });
 
   it('never reuses the id of a part still present', () => {
@@ -76,6 +94,13 @@ describe('editing parts', () => {
       b: [0.1, 1.3, 0.35],
       radius: 0.08,
     });
+    const box = addPart(createCharacter(), 'box');
+    expect(duplicatePart(box.character, box.id).character.parts[1].shape).toEqual({
+      kind: 'box',
+      center: [0.1, 1.2, 0.35],
+      size: [0.3, 0.2, 0.16],
+      rounding: 0.03,
+    });
   });
 
   it('refuses to duplicate a part that does not exist', () => {
@@ -106,7 +131,12 @@ describe('character files', () => {
     expect(parseCharacter(serializeCharacter(c))).toEqual(c);
   });
 
-  const valid = () => JSON.parse(serializeCharacter(starterCharacter()));
+  it('reads back every kind of shape', () => {
+    const c = withEveryKind();
+    expect(parseCharacter(serializeCharacter(c))).toEqual(c);
+  });
+
+  const valid = () => JSON.parse(serializeCharacter(withEveryKind()));
   const cases: [string, (data: any) => unknown, RegExp][] = [
     ['another kind of file', (d) => ({ ...d, format: 'other' }), /not a Golem character/],
     ['a newer version', (d) => ({ ...d, version: 2 }), /Unsupported file version/],
@@ -115,6 +145,12 @@ describe('character files', () => {
     ['a negative blend', (d) => ((d.parts[0].blend = -0.1), d), /blend must be a number ≥ 0/],
     ['an unknown shape', (d) => ((d.parts[0].shape.kind = 'cube'), d), /unknown shape "cube"/],
     ['a point with two coordinates', (d) => ((d.parts[1].shape.center = [0, 1]), d), /center must be \[x, y, z\]/],
+    ['a capsule with one end', (d) => (delete d.parts[0].shape.b, d), /a and b must be \[x, y, z\]/],
+    ['an ellipsoid with a flat side', (d) => ((d.parts[5].shape.radii[1] = 0), d), /radii must be three numbers > 0/],
+    ['a box with two sides', (d) => ((d.parts[6].shape.size = [1, 1]), d), /size must be three numbers > 0/],
+    ['a negative rounding', (d) => ((d.parts[6].shape.rounding = -0.1), d), /rounding must be a number ≥ 0/],
+    ['a torus without a tube', (d) => ((d.parts[7].shape.tube = 0), d), /tube must be a number > 0/],
+    ['a torus around an unknown axis', (d) => ((d.parts[7].shape.axis = 'w'), d), /axis must be "x", "y" or "z"/],
     ['a missing mirror flag', (d) => (delete d.parts[2].mirror, d), /mirror must be true or false/],
     ['a hidden flag that is not true or false', (d) => ((d.parts[0].hidden = 'yes'), d), /hidden must be true or false/],
     ['a locked flag that is not true or false', (d) => ((d.parts[0].locked = 1), d), /locked must be true or false/],
@@ -131,7 +167,7 @@ describe('character files', () => {
   });
 
   it('reads files saved before parts could be hidden or locked', () => {
-    const old = valid();
+    const old = JSON.parse(serializeCharacter(starterCharacter()));
     for (const part of old.parts) {
       delete part.hidden;
       delete part.locked;

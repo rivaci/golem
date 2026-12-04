@@ -1,4 +1,4 @@
-import type { Vec3 } from './vec3';
+import type { Axis, Vec3 } from './vec3';
 
 // Signed distance functions: negative inside a shape, zero on its surface, positive outside.
 // They take loose coordinates rather than a Vec3 because they run millions of times per mesh.
@@ -25,6 +25,77 @@ export function sdCapsule(x: number, y: number, z: number, a: Vec3, b: Vec3, rad
   const dy = pay - bay * t;
   const dz = paz - baz * t;
   return Math.sqrt(dx * dx + dy * dy + dz * dz) - radius;
+}
+
+/**
+ * An ellipsoid aligned with the axes, with half-widths `radii` along X, Y and Z. The distance to
+ * an ellipsoid has no closed form: this is the field |p / radii| - 1 divided by the length of its
+ * gradient, which is zero on the surface, exact along the axes and close to the true distance
+ * near the surface, where meshing and blending need it.
+ */
+export function sdEllipsoid(x: number, y: number, z: number, center: Vec3, radii: Vec3): number {
+  const [rx, ry, rz] = radii;
+  const px = x - center[0];
+  const py = y - center[1];
+  const pz = z - center[2];
+  const k0 = Math.sqrt((px * px) / (rx * rx) + (py * py) / (ry * ry) + (pz * pz) / (rz * rz));
+  const k1 = Math.sqrt((px * px) / (rx * rx * rx * rx) + (py * py) / (ry * ry * ry * ry) + (pz * pz) / (rz * rz * rz * rz));
+  // At the center the gradient vanishes: the deepest point is as far from the surface as the smallest radius.
+  return k1 > 0 ? (k0 * (k0 - 1)) / k1 : -Math.min(rx, ry, rz);
+}
+
+/**
+ * A box aligned with the axes, `size` wide, high and deep, whose edges and corners are rounded
+ * with a radius of `rounding` (never more than half its smallest side). The faces stay in place.
+ */
+export function sdBox(x: number, y: number, z: number, center: Vec3, size: Vec3, rounding: number): number {
+  const hx = size[0] / 2;
+  const hy = size[1] / 2;
+  const hz = size[2] / 2;
+  const r = Math.min(rounding, hx, hy, hz);
+  // Distances to the faces of the box shrunk by r, which is then grown back by r with round edges.
+  const qx = Math.abs(x - center[0]) - hx + r;
+  const qy = Math.abs(y - center[1]) - hy + r;
+  const qz = Math.abs(z - center[2]) - hz + r;
+  const ox = qx > 0 ? qx : 0;
+  const oy = qy > 0 ? qy : 0;
+  const oz = qz > 0 ? qz : 0;
+  const outside = Math.sqrt(ox * ox + oy * oy + oz * oz);
+  const inside = Math.min(Math.max(qx, qy, qz), 0);
+  return outside + inside - r;
+}
+
+/**
+ * A torus whose hole runs along `axis`: every point within `tube` of a circle of `radius`
+ * around `center`, in the plane across the axis.
+ */
+export function sdTorus(
+  x: number,
+  y: number,
+  z: number,
+  center: Vec3,
+  axis: Axis,
+  radius: number,
+  tube: number,
+): number {
+  const px = x - center[0];
+  const py = y - center[1];
+  const pz = z - center[2];
+  // How far the point is along the axis, and how far from it.
+  let along: number;
+  let across: number;
+  if (axis === 'x') {
+    along = px;
+    across = Math.sqrt(py * py + pz * pz);
+  } else if (axis === 'y') {
+    along = py;
+    across = Math.sqrt(px * px + pz * pz);
+  } else {
+    along = pz;
+    across = Math.sqrt(px * px + py * py);
+  }
+  const ring = across - radius;
+  return Math.sqrt(ring * ring + along * along) - tube;
 }
 
 /**
