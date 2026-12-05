@@ -1,3 +1,4 @@
+import { presetName } from './materials';
 import type { Mesh } from './mesher';
 
 const GLB_MAGIC = 0x46546c67; // "glTF"
@@ -10,9 +11,10 @@ const UNSIGNED_INT = 5125;
 const TRIANGLES = 4;
 
 /**
- * Packs a mesh into a binary glTF 2.0 file (.glb): one scene, one node, one mesh, colored per
- * vertex, and a matte material. The binary chunk holds the positions, the normals, the colors,
- * then the indices.
+ * Packs a mesh into a binary glTF 2.0 file (.glb): one scene, one node, and one mesh, colored per
+ * vertex, with a primitive for each of its materials. The primitives share the vertices; the
+ * binary chunk holds the positions, the normals, the colors, then the indices, one material's
+ * after the other.
  */
 export function exportGlb(mesh: Mesh, name: string): Uint8Array<ArrayBuffer> {
   const vertexCount = mesh.positions.length / 3;
@@ -32,13 +34,19 @@ export function exportGlb(mesh: Mesh, name: string): Uint8Array<ArrayBuffer> {
     meshes: [
       {
         name,
-        primitives: [{ attributes: { POSITION: 0, NORMAL: 1, COLOR_0: 2 }, indices: 3, material: 0, mode: TRIANGLES }],
+        primitives: mesh.materials.map((_, m) => ({
+          attributes: { POSITION: 0, NORMAL: 1, COLOR_0: 2 },
+          indices: 3 + m,
+          material: m,
+          mode: TRIANGLES,
+        })),
       },
     ],
     // White, so that the vertex colors show as they are.
-    materials: [
-      { name: 'Clay', pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.85 } },
-    ],
+    materials: mesh.materials.map(({ roughness, metalness }) => ({
+      name: presetName({ roughness, metalness }) ?? 'Custom',
+      pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: metalness, roughnessFactor: roughness },
+    })),
     buffers: [{ byteLength: binLength }],
     bufferViews: [
       { buffer: 0, byteOffset: 0, byteLength: vectorBytes, target: ARRAY_BUFFER },
@@ -50,7 +58,13 @@ export function exportGlb(mesh: Mesh, name: string): Uint8Array<ArrayBuffer> {
       { bufferView: 0, componentType: FLOAT, count: vertexCount, type: 'VEC3', min, max },
       { bufferView: 1, componentType: FLOAT, count: vertexCount, type: 'VEC3' },
       { bufferView: 2, componentType: FLOAT, count: vertexCount, type: 'VEC3' },
-      { bufferView: 3, componentType: UNSIGNED_INT, count: mesh.indices.length, type: 'SCALAR' },
+      ...mesh.materials.map(({ start, count }) => ({
+        bufferView: 3,
+        byteOffset: start * 4,
+        componentType: UNSIGNED_INT,
+        count,
+        type: 'SCALAR',
+      })),
     ],
   };
   const jsonChunk = padTo4(new TextEncoder().encode(JSON.stringify(json)), 0x20);

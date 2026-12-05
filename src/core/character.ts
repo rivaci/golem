@@ -1,4 +1,5 @@
 import { isHexColor } from './color';
+import { DEFAULT_MATERIAL } from './materials';
 import { isVec3, type Axis, type Vec3 } from './vec3';
 
 /** A capsule points anywhere through its two ends; the other shapes are placed by their center, aligned with the axes. */
@@ -31,6 +32,10 @@ export interface Part {
   locked: boolean;
   /** Its color, as `#rrggbb`: it mixes with the colors of the parts it melts into, across the blend. */
   color: string;
+  /** How rough its surface is, from 0 (a mirror) to 1 (fully matte). */
+  roughness: number;
+  /** How metallic it is, from 0 to 1 (see Material). */
+  metalness: number;
 }
 
 /** The color of a new part: clay. */
@@ -64,7 +69,7 @@ export function starterCharacter(): Character {
 }
 
 function part(id: string, name: string, shape: Shape, blend: number, mirror: boolean): Part {
-  return { id, name, shape, blend, carve: false, mirror, hidden: false, locked: false, color: DEFAULT_COLOR };
+  return { id, name, shape, blend, carve: false, mirror, hidden: false, locked: false, color: DEFAULT_COLOR, ...DEFAULT_MATERIAL };
 }
 
 const NEW_SHAPES: Record<ShapeKind, Shape> = {
@@ -186,14 +191,27 @@ function parsePart(p: unknown, where: string, ids: Set<string>): Part {
   if (typeof p.name !== 'string') throw new Error(`${where} has no name.`);
   if (!isFiniteNumber(p.blend) || p.blend < 0) throw new Error(`${where}: blend must be a number ≥ 0.`);
   if (typeof p.mirror !== 'boolean') throw new Error(`${where}: mirror must be true or false.`);
-  // Files saved before parts could carve, be hidden or locked, or have a color, have none of these.
+  // Files saved before parts could carve, be hidden or locked, or have a color or a material, have none of these.
   const { carve = false, hidden = false, locked = false, color = DEFAULT_COLOR } = p;
+  const { roughness = DEFAULT_MATERIAL.roughness, metalness = DEFAULT_MATERIAL.metalness } = p;
   if (typeof carve !== 'boolean') throw new Error(`${where}: carve must be true or false.`);
   if (typeof hidden !== 'boolean') throw new Error(`${where}: hidden must be true or false.`);
   if (typeof locked !== 'boolean') throw new Error(`${where}: locked must be true or false.`);
   if (!isHexColor(color)) throw new Error(`${where}: color must be written #rrggbb.`);
+  const fraction = (key: string, value: unknown): number => {
+    if (!isFiniteNumber(value) || value < 0 || value > 1) throw new Error(`${where}: ${key} must be a number from 0 to 1.`);
+    return value;
+  };
   const shape = parseShape(p.shape, where);
-  return { ...part(p.id, p.name, shape, p.blend, p.mirror), carve, hidden, locked, color: color.toLowerCase() };
+  return {
+    ...part(p.id, p.name, shape, p.blend, p.mirror),
+    carve,
+    hidden,
+    locked,
+    color: color.toLowerCase(),
+    roughness: fraction('roughness', roughness),
+    metalness: fraction('metalness', metalness),
+  };
 }
 
 function parseShape(s: unknown, where: string): Shape {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { addPart, createCharacter, DEFAULT_COLOR, starterCharacter, updatePart, type Shape } from '../src/core/character';
-import type { Box, ScalarField } from '../src/core/field';
-import { colorMesh, meshCharacter, polygonize, sameSurface, type Mesh } from '../src/core/mesher';
+import { addPart, createCharacter, DEFAULT_COLOR, starterCharacter, updatePart, type Part, type Shape } from '../src/core/character';
+import { compileField, type Box, type ScalarField } from '../src/core/field';
+import { meshCharacter, paintMesh, polygonize, sameSurface, type Mesh, type Surface } from '../src/core/mesher';
+import { DEFAULT_MATERIAL } from '../src/core/materials';
 import type { Vec3 } from '../src/core/vec3';
 import { sdCapsule, sdSphere } from '../src/core/sdf';
 import { isClosed, isManifold, pieceCount, triangleCount, volume } from './helpers';
@@ -100,11 +101,11 @@ function lensVolume(r1: number, r2: number, d: number): number {
 }
 
 /** A character made of these parts, in this order, with no blend unless given one. */
-function withParts(...parts: { shape: Shape; carve?: boolean; blend?: number; color?: string }[]) {
+function withParts(...parts: ({ shape: Shape } & Partial<Pick<Part, 'carve' | 'blend' | 'color' | 'roughness' | 'metalness'>>)[]) {
   let c = createCharacter();
-  for (const { shape, carve = false, blend = 0, color = DEFAULT_COLOR } of parts) {
+  for (const { shape, carve = false, blend = 0, color = DEFAULT_COLOR, ...material } of parts) {
     const added = addPart(c, shape.kind);
-    c = updatePart(added.character, added.id, { shape, carve, blend, color });
+    c = updatePart(added.character, added.id, { shape, carve, blend, color, ...DEFAULT_MATERIAL, ...material });
   }
   return c;
 }
@@ -241,22 +242,81 @@ describe('vertex colors', () => {
   });
 });
 
-describe('colorMesh', () => {
-  it('colors a surface again without changing it', () => {
+describe('paintMesh', () => {
+  const metal = { roughness: 0.3, metalness: 1 };
+  /** Two balls side by side, the left one clay and the right one metal, `gap` apart. */
+  const clayAndMetal = (gap: number, blend = 0) =>
+    withParts(
+      { shape: { kind: 'sphere', center: [-0.2 - gap / 2, 0, 0], radius: 0.3 } },
+      { shape: { kind: 'sphere', center: [0.2 + gap / 2, 0, 0], radius: 0.3 }, blend, ...metal },
+    );
+  /** Each triangle, as its sorted vertex indices. */
+  const triangles = (m: Surface) =>
+    Array.from({ length: m.indices.length / 3 }, (_, t) => [...m.indices.subarray(3 * t, 3 * t + 3)].sort().join());
+
+  it('paints a surface again without moving it', () => {
     const golem = starterCharacter();
     const m = meshCharacter(golem, 40);
-    const recolored = colorMesh(updatePart(golem, 'part-2', { color: '#3a7bd5' }), m);
-    expect(recolored.positions).toBe(m.positions);
-    expect(recolored.indices).toBe(m.indices);
-    expect(recolored.colors).not.toEqual(m.colors);
+    const repainted = paintMesh(updatePart(golem, 'part-2', { color: '#3a7bd5' }), m);
+    expect(repainted.positions).toBe(m.positions);
+    expect(repainted.colors).not.toEqual(m.colors);
+  });
+
+  it('gives the whole surface one material when all parts have the same', () => {
+    const m = meshCharacter(starterCharacter(), 40);
+    expect(m.materials).toEqual([{ ...DEFAULT_MATERIAL, start: 0, count: m.indices.length }]);
+  });
+
+  it('gives each triangle the material that prevails at it', () => {
+    const m = meshCharacter(clayAndMetal(0.6), 48);
+    expect(m.materials.map(({ roughness, metalness }) => ({ roughness, metalness }))).toEqual([DEFAULT_MATERIAL, metal]);
+    m.materials.forEach(({ start, count }, i) => {
+      for (let n = start; n < start + count; n++) {
+        const x = m.positions[3 * m.indices[n]];
+        expect(i === 0 ? x < 0 : x > 0).toBe(true);
+      }
+    });
+  });
+
+  it('splits a blend between the two materials, keeping every triangle', () => {
+    const c = clayAndMetal(0, 0.2);
+    const unpainted = polygonize(compileField(c).field, compileField(c).bounds!, 48);
+    const m = paintMesh(c, unpainted);
+    expect(m.materials).toHaveLength(2);
+    expect(m.materials[0].start).toBe(0);
+    expect(m.materials[1].start).toBe(m.materials[0].count);
+    expect(m.materials[0].count + m.materials[1].count).toBe(m.indices.length);
+    expect(triangles(m).sort()).toEqual(triangles(unpainted).sort());
+    expect(isClosed(m)).toBe(true);
+  });
+
+  it('gives parts with the same roughness and metalness the same material', () => {
+    const c = withParts(
+      { shape: { kind: 'sphere', center: [-0.6, 0, 0], radius: 0.2 }, ...metal },
+      { shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.2 } },
+      { shape: { kind: 'sphere', center: [0.6, 0, 0], radius: 0.2 }, ...metal },
+    );
+    expect(meshCharacter(c, 48).materials).toHaveLength(2);
+  });
+
+  it('leaves out the materials of hidden parts, and of parts that make no triangle', () => {
+    const c = clayAndMetal(0.6);
+    expect(meshCharacter(updatePart(c, c.parts[1].id, { hidden: true }), 48).materials).toHaveLength(1);
+    // A metal part inside the clay one shows nowhere.
+    const inside = withParts(
+      { shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } },
+      { shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.1 }, ...metal },
+    );
+    expect(meshCharacter(inside, 48).materials).toHaveLength(1);
   });
 });
 
 describe('sameSurface', () => {
   const golem = starterCharacter();
 
-  it('tells when only colors changed', () => {
+  it('tells when only colors or materials changed', () => {
     expect(sameSurface(golem, updatePart(golem, 'part-2', { color: '#3a7bd5' }))).toBe(true);
+    expect(sameSurface(golem, updatePart(golem, 'part-2', { roughness: 0.3, metalness: 1 }))).toBe(true);
   });
 
   it('tells when the surface changed', () => {

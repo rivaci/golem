@@ -2,6 +2,7 @@ import type { Part, PartPatch, Shape } from '../core/character';
 import type { Editor } from '../core/editor';
 import { handlesOf, moveHandle } from '../core/handles';
 import type { EditAction } from '../core/keymap';
+import { MATERIAL_PRESETS, presetName } from '../core/materials';
 import type { Axis, Vec3 } from '../core/vec3';
 import { el, withShortcut } from './dom';
 
@@ -22,6 +23,9 @@ const LABELS: Record<Shape['kind'], string> = {
   box: 'Box',
   torus: 'Torus',
 };
+
+/** The value of the material menu when the part's material is none of the presets. */
+const CUSTOM = 'custom';
 
 const AXES: [Axis, string][] = [
   ['x', 'X (side to side)'],
@@ -128,6 +132,9 @@ export class Panel {
       ...this.sizeFields(part.shape.kind),
       this.sliderField('Blend', 0, 0.4, (p) => p.blend, (_, blend) => ({ blend })),
       this.colorField(),
+      this.materialField(),
+      this.sliderField('Roughness', 0, 1, (p) => p.roughness, (_, roughness) => ({ roughness })),
+      this.sliderField('Metalness', 0, 1, (p) => p.metalness, (_, metalness) => ({ metalness })),
       this.orderField(),
       this.checkboxField('Carve out of the parts above', (p) => p.carve, (carve) => ({ carve })),
       this.checkboxField('Mirror left/right', (p) => p.mirror, (mirror) => ({ mirror })),
@@ -276,6 +283,22 @@ export class Panel {
     });
     this.bindings.push({ input, read: (p) => p.color });
     return el('label', { className: 'field' }, el('span', {}, 'Color'), input);
+  }
+
+  /** Ready-made materials, which set the roughness and metalness below; "Custom" when neither matches one. */
+  private materialField(): HTMLElement {
+    const select = el(
+      'select',
+      {},
+      ...MATERIAL_PRESETS.map(({ name }) => el('option', { value: name }, name)),
+      el('option', { value: CUSTOM, disabled: true }, 'Custom'),
+    );
+    select.addEventListener('change', () => {
+      const preset = MATERIAL_PRESETS.find(({ name }) => name === select.value);
+      if (preset) this.editor.updateSelected({ roughness: preset.roughness, metalness: preset.metalness });
+    });
+    this.bindings.push({ input: select, read: (p) => presetName(p) ?? CUSTOM });
+    return el('label', { className: 'field' }, el('span', {}, 'Material'), select);
   }
 
   private checkboxField(label: string, read: (p: Part) => boolean, patch: (value: boolean) => PartPatch): HTMLElement {

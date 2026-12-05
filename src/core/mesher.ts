@@ -1,6 +1,7 @@
-import type { Character } from './character';
+import type { Character, Part } from './character';
 import { linearRgb } from './color';
 import { compileField, type Box, type ScalarField } from './field';
+import type { Material } from './materials';
 
 /**
  * An indexed triangle mesh: x, y, z per vertex, a unit normal per vertex, and three vertex
@@ -12,52 +13,115 @@ export interface Surface {
   indices: Uint32Array;
 }
 
-/** A character's surface, with a color per vertex: red, green and blue in linear light, from 0 to 1. */
+/** A material of a mesh, with its triangles: `count` indices from `start` in the mesh's `indices`. */
+export interface MaterialGroup extends Material {
+  start: number;
+  count: number;
+}
+
+/** A character's surface, painted: a color per vertex, and a material per triangle. */
 export interface Mesh extends Surface {
+  /** Red, green and blue per vertex, in linear light, from 0 to 1. */
   colors: Float32Array;
+  /** The materials, each with the triangles where it prevails, which come one material after the other. */
+  materials: MaterialGroup[];
 }
 
 export function emptyMesh(): Mesh {
   const none = new Float32Array(0);
-  return { positions: none, normals: none, colors: none, indices: new Uint32Array(0) };
+  return { positions: none, normals: none, colors: none, indices: new Uint32Array(0), materials: [] };
 }
 
 /** The character's surface, with `resolution` grid cells along the longest side of its bounding box. */
 export function meshCharacter(character: Character, resolution: number): Mesh {
   const { field, bounds } = compileField(character);
-  return bounds ? colorMesh(character, polygonize(field, bounds, resolution)) : emptyMesh();
+  return bounds ? paintMesh(character, polygonize(field, bounds, resolution)) : emptyMesh();
 }
 
 /**
- * The character's colors on a surface meshed from it: each vertex mixes the colors of the parts
- * with how much each makes the surface there (see CompiledField.weigh), so that colors fade into
- * each other across a blend, and a hollow takes the color of the part that carves it.
+ * Paints a surface meshed from the character with its colors and materials, by how much each part
+ * makes the surface at each vertex (see CompiledField.weigh). Each vertex mixes the colors of the
+ * parts, so that they fade into each other across a blend, and a hollow takes the color of the part
+ * that carves it. A triangle takes the material that prevails at its vertices: glTF cannot vary a
+ * material across a surface, only from one set of triangles to the next.
  */
-export function colorMesh(character: Character, surface: Surface): Mesh {
+export function paintMesh(character: Character, surface: Surface): Mesh {
   const { partIds, weigh } = compileField(character);
-  const colorOf = new Map(character.parts.map((part) => [part.id, linearRgb(part.color)]));
-  const palette = partIds.map((id) => colorOf.get(id)!);
+  const partById = new Map(character.parts.map((part) => [part.id, part]));
+  const parts = partIds.map((id) => partById.get(id)!);
+  const palette = parts.map((part) => linearRgb(part.color));
+  // Parts with the same roughness and metalness share a material.
+  const materials: Material[] = [];
+  const materialOf = parts.map((part) => {
+    const m = materials.findIndex((x) => x.roughness === part.roughness && x.metalness === part.metalness);
+    return m >= 0 ? m : materials.push({ roughness: part.roughness, metalness: part.metalness }) - 1;
+  });
   const p = surface.positions;
+  const vertexCount = p.length / 3;
   const colors = new Float32Array(p.length);
-  for (let v = 0; v < p.length; v += 3) {
-    const { weights } = weigh(p[v], p[v + 1], p[v + 2]);
+  // How much each material makes the surface at each vertex, when there is more than one.
+  const shares = new Float32Array(materials.length > 1 ? vertexCount * materials.length : 0);
+  for (let v = 0; v < vertexCount; v++) {
+    const { weights } = weigh(p[3 * v], p[3 * v + 1], p[3 * v + 2]);
     for (let i = 0; i < weights.length; i++) {
       const [r, g, b] = palette[i];
-      colors[v] += weights[i] * r;
-      colors[v + 1] += weights[i] * g;
-      colors[v + 2] += weights[i] * b;
+      colors[3 * v] += weights[i] * r;
+      colors[3 * v + 1] += weights[i] * g;
+      colors[3 * v + 2] += weights[i] * b;
+      if (shares.length > 0) shares[v * materials.length + materialOf[i]] += weights[i];
     }
   }
-  return { ...surface, colors };
+  return { ...surface, colors, ...groupByMaterial(surface.indices, materials, shares) };
 }
 
 /**
- * Whether two characters make the same surface, and differ at most in their colors: the mesh of
- * one then only needs new colors to show the other (see colorMesh).
+ * The triangles sorted by the material that prevails at their three vertices, each material's in
+ * their order, and where each material's begin and end.
+ */
+function groupByMaterial(
+  indices: Uint32Array,
+  materials: Material[],
+  shares: Float32Array,
+): { indices: Uint32Array; materials: MaterialGroup[] } {
+  const count = materials.length;
+  if (count === 0 || indices.length === 0) return { indices, materials: [] };
+  if (count === 1) return { indices, materials: [{ ...materials[0], start: 0, count: indices.length }] };
+  const triangles = indices.length / 3;
+  const materialOfTriangle = new Uint32Array(triangles);
+  const sizes = new Array<number>(count).fill(0);
+  for (let t = 0; t < triangles; t++) {
+    const [a, b, c] = [indices[3 * t] * count, indices[3 * t + 1] * count, indices[3 * t + 2] * count];
+    let best = 0;
+    let bestShare = -1;
+    for (let m = 0; m < count; m++) {
+      const share = shares[a + m] + shares[b + m] + shares[c + m];
+      if (share > bestShare) {
+        best = m;
+        bestShare = share;
+      }
+    }
+    materialOfTriangle[t] = best;
+    sizes[best] += 3;
+  }
+  const starts = sizes.map((_, m) => sizes.slice(0, m).reduce((sum, size) => sum + size, 0));
+  const next = [...starts];
+  const sorted = new Uint32Array(indices.length);
+  for (let t = 0; t < triangles; t++) {
+    const m = materialOfTriangle[t];
+    sorted.set(indices.subarray(3 * t, 3 * t + 3), next[m]);
+    next[m] += 3;
+  }
+  const groups = materials.map((material, m) => ({ ...material, start: starts[m], count: sizes[m] }));
+  return { indices: sorted, materials: groups.filter((group) => group.count > 0) };
+}
+
+/**
+ * Whether two characters make the same surface, and differ at most in their colors and materials:
+ * the mesh of one then only needs painting again to show the other (see paintMesh).
  */
 export function sameSurface(a: Character, b: Character): boolean {
-  const withoutColor = (part: Character['parts'][number]) => JSON.stringify({ ...part, color: '' });
-  return a.parts.length === b.parts.length && a.parts.every((part, i) => part === b.parts[i] || withoutColor(part) === withoutColor(b.parts[i]));
+  const unpainted = (part: Part) => JSON.stringify({ ...part, color: '', roughness: 0, metalness: 0 });
+  return a.parts.length === b.parts.length && a.parts.every((part, i) => part === b.parts[i] || unpainted(part) === unpainted(b.parts[i]));
 }
 
 // The 12 edges of a grid cell, as pairs of corners. Corner c sits at offset

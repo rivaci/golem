@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_COLOR, starterCharacter } from '../src/core/character';
+import { DEFAULT_COLOR, starterCharacter, updatePart } from '../src/core/character';
 import { linearRgb } from '../src/core/color';
 import { exportGlb } from '../src/core/gltf';
 import { emptyMesh, meshCharacter } from '../src/core/mesher';
@@ -75,6 +75,26 @@ describe('exportGlb', () => {
     expect(glb.bin.getFloat32(colors.byteOffset, true)).toBeCloseTo(r, 5);
     expect(glb.bin.getFloat32(colors.byteOffset + 4, true)).toBeCloseTo(g, 5);
     expect(glb.bin.getFloat32(colors.byteOffset + 8, true)).toBeCloseTo(b, 5);
+  });
+
+  it('writes a primitive for each material, sharing the vertices', () => {
+    // The head is metal, the arms a material of their own.
+    let golem = updatePart(starterCharacter(), 'part-2', { roughness: 0.3, metalness: 1 });
+    golem = updatePart(golem, 'part-3', { roughness: 0.5, metalness: 0.2 });
+    const m = meshCharacter(golem, 32);
+    const { json, bin } = readGlb(exportGlb(m, 'Golem'));
+    expect(json.materials.map((x: { name: string }) => x.name)).toEqual(['Clay', 'Metal', 'Custom']);
+    expect(json.materials[1].pbrMetallicRoughness).toMatchObject({ metallicFactor: 1, roughnessFactor: 0.3 });
+    const primitives = json.meshes[0].primitives;
+    expect(primitives).toHaveLength(3);
+    m.materials.forEach(({ start, count }, i) => {
+      expect(primitives[i]).toMatchObject({ attributes: { POSITION: 0, NORMAL: 1, COLOR_0: 2 }, material: i });
+      const accessor = json.accessors[primitives[i].indices];
+      expect(accessor).toMatchObject({ bufferView: 3, byteOffset: 4 * start, count });
+      const at = json.bufferViews[3].byteOffset + accessor.byteOffset;
+      expect(bin.getUint32(at, true)).toBe(m.indices[start]);
+      expect(bin.getUint32(at + 4 * (count - 1), true)).toBe(m.indices[start + count - 1]);
+    });
   });
 
   it('refuses to export an empty mesh', () => {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Part } from '../core/character';
 import { changeSpeed, FLY_SPEED, flyDirection, slide, turn } from '../core/fly';
@@ -71,7 +72,7 @@ export class Viewport {
   private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
   private readonly orbit: OrbitControls;
   private readonly gizmo: TransformControls;
-  private readonly surface: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private readonly surface: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>;
   private readonly outline: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly handleGroup = new THREE.Group();
   private readonly handles = new Map<HandleKey, THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>>();
@@ -96,18 +97,21 @@ export class Viewport {
     container.prepend(this.renderer.domElement);
 
     this.scene.background = new THREE.Color(0xeeebe6);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9c8f80, 1.5));
+    // A room all around, made by code, for metal to have something to reflect: lit by lamps alone,
+    // it would look black but for its highlights. It also lights everything a little.
+    const environment = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = environment.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.5;
+    environment.dispose();
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9c8f80, 1));
     const key = new THREE.DirectionalLight(0xffffff, 2.2);
     key.position.set(2.5, 4, 3);
     const rim = new THREE.DirectionalLight(0xffffff, 0.9);
     rim.position.set(-3, 2, -2.5);
     this.scene.add(key, rim, new THREE.GridHelper(6, 24, 0xcfc8be, 0xdfdad3));
 
-    this.surface = new THREE.Mesh(
-      new THREE.BufferGeometry(),
-      // The colors come from the mesh, one per vertex (in linear light, as Three.js mixes them).
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 }),
-    );
+    // A material for each of the mesh's (see setMesh).
+    this.surface = new THREE.Mesh(new THREE.BufferGeometry(), []);
     this.outline = new THREE.Mesh(
       new THREE.BufferGeometry(),
       new THREE.MeshBasicMaterial({ color: ACCENT, wireframe: true, transparent: true, opacity: 0.3, depthTest: false }),
@@ -210,10 +214,16 @@ export class Viewport {
     geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(mesh.colors, 3));
     geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    mesh.materials.forEach(({ start, count }, m) => geometry.addGroup(start, count, m));
     const empty = mesh.indices.length === 0;
     if (!empty) geometry.computeBoundingSphere();
     this.surface.geometry.dispose();
     this.surface.geometry = geometry;
+    for (const material of this.surface.material) material.dispose();
+    // The colors come from the mesh, one per vertex (in linear light, as Three.js mixes them).
+    this.surface.material = mesh.materials.map(
+      ({ roughness, metalness }) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness }),
+    );
     this.surface.visible = !empty;
     this.requestRender();
   }

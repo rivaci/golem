@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_MATERIAL } from '../src/core/materials';
 import {
   addPart,
   createCharacter,
@@ -174,6 +175,9 @@ describe('character files', () => {
     ['a carve flag that is not true or false', (d) => ((d.parts[0].carve = 'no'), d), /carve must be true or false/],
     ['a color that is not #rrggbb', (d) => ((d.parts[0].color = 'red'), d), /color must be written #rrggbb/],
     ['a color with three digits', (d) => ((d.parts[0].color = '#f80'), d), /color must be written #rrggbb/],
+    ['a roughness above 1', (d) => ((d.parts[0].roughness = 1.5), d), /roughness must be a number from 0 to 1/],
+    ['a negative metalness', (d) => ((d.parts[0].metalness = -0.1), d), /metalness must be a number from 0 to 1/],
+    ['a metalness that is not a number', (d) => ((d.parts[0].metalness = 'shiny'), d), /metalness must be a number from 0 to 1/],
   ];
   for (const [what, corrupt, message] of cases) {
     it(`rejects ${what}`, () => {
@@ -231,6 +235,27 @@ describe('character files', () => {
   it('reads files saved before parts had a color, in clay', () => {
     const old = JSON.parse(serializeCharacter(starterCharacter()));
     for (const part of old.parts) delete part.color;
+    expect(parseCharacter(JSON.stringify(old))).toEqual(starterCharacter());
+  });
+
+  it('gives new parts the clay material, which copies keep', () => {
+    const { character, id } = addPart(createCharacter(), 'sphere');
+    expect(character.parts[0]).toMatchObject(DEFAULT_MATERIAL);
+    const metal = updatePart(character, id, { roughness: 0.3, metalness: 1 });
+    expect(duplicatePart(metal, id).character.parts[1]).toMatchObject({ roughness: 0.3, metalness: 1 });
+  });
+
+  it('keeps the roughness and metalness of each part', () => {
+    const c = updatePart(starterCharacter(), 'part-2', { roughness: 0.3, metalness: 1 });
+    expect(parseCharacter(serializeCharacter(c))).toEqual(c);
+  });
+
+  it('reads files saved before parts had a material, in clay', () => {
+    const old = JSON.parse(serializeCharacter(starterCharacter()));
+    for (const part of old.parts) {
+      delete part.roughness;
+      delete part.metalness;
+    }
     expect(parseCharacter(JSON.stringify(old))).toEqual(starterCharacter());
   });
 
