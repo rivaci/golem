@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_MATERIAL } from '../src/core/materials';
 import {
   addPart,
+  choosePattern,
   createCharacter,
   DEFAULT_COLOR,
+  DEFAULT_PATTERN_SCALE,
   duplicatePart,
   movePart,
   parseCharacter,
@@ -178,6 +180,10 @@ describe('character files', () => {
     ['a roughness above 1', (d) => ((d.parts[0].roughness = 1.5), d), /roughness must be a number from 0 to 1/],
     ['a negative metalness', (d) => ((d.parts[0].metalness = -0.1), d), /metalness must be a number from 0 to 1/],
     ['a metalness that is not a number', (d) => ((d.parts[0].metalness = 'shiny'), d), /metalness must be a number from 0 to 1/],
+    ['a pattern that is not an object', (d) => ((d.parts[0].pattern = 'noise'), d), /pattern must be an object, or null/],
+    ['an unknown pattern', (d) => ((d.parts[0].pattern = { kind: 'dots', color: '#000000', scale: 0.1 }), d), /pattern kind must be "noise", "cells", "stripes"/],
+    ['a pattern without a color', (d) => ((d.parts[0].pattern = { kind: 'noise', scale: 0.1 }), d), /pattern color must be written #rrggbb/],
+    ['a pattern of size 0', (d) => ((d.parts[0].pattern = { kind: 'cells', color: '#000000', scale: 0 }), d), /pattern scale must be a number > 0/],
   ];
   for (const [what, corrupt, message] of cases) {
     it(`rejects ${what}`, () => {
@@ -257,6 +263,29 @@ describe('character files', () => {
       delete part.metalness;
     }
     expect(parseCharacter(JSON.stringify(old))).toEqual(starterCharacter());
+  });
+
+  it('adds parts without a pattern', () => {
+    expect(addPart(createCharacter(), 'sphere').character.parts[0].pattern).toBeNull();
+  });
+
+  it('keeps the pattern of each part', () => {
+    const c = updatePart(starterCharacter(), 'part-2', { pattern: { kind: 'stripes', color: '#3a2b1c', scale: 0.2 } });
+    expect(parseCharacter(serializeCharacter(c))).toEqual(c);
+  });
+
+  it('reads files saved before parts could have a pattern, without one', () => {
+    const old = JSON.parse(serializeCharacter(starterCharacter()));
+    for (const part of old.parts) delete part.pattern;
+    expect(parseCharacter(JSON.stringify(old))).toEqual(starterCharacter());
+  });
+
+  it('starts a pattern in a darker shade of the part, and keeps its color and size when it changes kind', () => {
+    const part = { ...starterCharacter().parts[0], color: '#b59f86' };
+    const noise = choosePattern(part, 'noise');
+    expect(noise).toEqual({ kind: 'noise', color: '#6d5f50', scale: DEFAULT_PATTERN_SCALE });
+    expect(choosePattern({ ...part, pattern: { ...noise!, scale: 0.3 } }, 'cells')).toEqual({ kind: 'cells', color: '#6d5f50', scale: 0.3 });
+    expect(choosePattern({ ...part, pattern: noise }, null)).toBeNull();
   });
 
   it('rejects text that is not JSON', () => {

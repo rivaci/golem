@@ -2,6 +2,8 @@ import type { Character, Part } from './character';
 import { linearRgb } from './color';
 import { compileField, type Box, type ScalarField } from './field';
 import type { Material } from './materials';
+import { patternValue } from './patterns';
+import type { Vec3 } from './vec3';
 
 /**
  * An indexed triangle mesh: x, y, z per vertex, a unit normal per vertex, and three vertex
@@ -49,7 +51,7 @@ export function paintMesh(character: Character, surface: Surface): Mesh {
   const { partIds, weigh } = compileField(character);
   const partById = new Map(character.parts.map((part) => [part.id, part]));
   const parts = partIds.map((id) => partById.get(id)!);
-  const palette = parts.map((part) => linearRgb(part.color));
+  const paints = parts.map(paintOf);
   // Parts with the same roughness and metalness share a material.
   const materials: Material[] = [];
   const materialOf = parts.map((part) => {
@@ -64,7 +66,8 @@ export function paintMesh(character: Character, surface: Surface): Mesh {
   for (let v = 0; v < vertexCount; v++) {
     const { weights } = weigh(p[3 * v], p[3 * v + 1], p[3 * v + 2]);
     for (let i = 0; i < weights.length; i++) {
-      const [r, g, b] = palette[i];
+      if (weights[i] === 0) continue; // a pattern takes some work to draw
+      const [r, g, b] = paints[i](p[3 * v], p[3 * v + 1], p[3 * v + 2]);
       colors[3 * v] += weights[i] * r;
       colors[3 * v + 1] += weights[i] * g;
       colors[3 * v + 2] += weights[i] * b;
@@ -72,6 +75,25 @@ export function paintMesh(character: Character, surface: Surface): Mesh {
     }
   }
   return { ...surface, colors, ...groupByMaterial(surface.indices, materials, shares) };
+}
+
+/**
+ * A part's own color at each point, in linear light: its color, mixed with its pattern's where it
+ * has one. The pattern is drawn in the part's own frame, from its center (or a capsule's end a), so
+ * that it moves with the part. A mirrored part's copy draws it mirrored, so that both sides match.
+ */
+export function paintOf(part: Part): (x: number, y: number, z: number) => Vec3 {
+  const color = linearRgb(part.color);
+  const { pattern } = part;
+  if (!pattern) return () => color;
+  const second = linearRgb(pattern.color);
+  const [ax, ay, az] = part.shape.kind === 'capsule' ? part.shape.a : part.shape.center;
+  const s = 1 / pattern.scale;
+  return (x, y, z) => {
+    const across = part.mirror && (ax < 0 ? x > 0 : x < 0);
+    const t = patternValue(pattern.kind, ((across ? -x : x) - ax) * s, (y - ay) * s, (z - az) * s);
+    return [color[0] + (second[0] - color[0]) * t, color[1] + (second[1] - color[1]) * t, color[2] + (second[2] - color[2]) * t];
+  };
 }
 
 /**
@@ -116,11 +138,12 @@ function groupByMaterial(
 }
 
 /**
- * Whether two characters make the same surface, and differ at most in their colors and materials:
- * the mesh of one then only needs painting again to show the other (see paintMesh).
+ * Whether two characters make the same surface, and differ at most in how it is painted (colors,
+ * materials and patterns): the mesh of one then only needs painting again to show the other (see
+ * paintMesh).
  */
 export function sameSurface(a: Character, b: Character): boolean {
-  const unpainted = (part: Part) => JSON.stringify({ ...part, color: '', roughness: 0, metalness: 0 });
+  const unpainted = (part: Part) => JSON.stringify({ ...part, color: '', roughness: 0, metalness: 0, pattern: null });
   return a.parts.length === b.parts.length && a.parts.every((part, i) => part === b.parts[i] || unpainted(part) === unpainted(b.parts[i]));
 }
 

@@ -1,5 +1,6 @@
-import { isHexColor } from './color';
+import { isHexColor, shade } from './color';
 import { DEFAULT_MATERIAL } from './materials';
+import { PATTERN_KINDS, type PatternKind } from './patterns';
 import { isVec3, type Axis, type Vec3 } from './vec3';
 
 /** A capsule points anywhere through its two ends; the other shapes are placed by their center, aligned with the axes. */
@@ -36,6 +37,30 @@ export interface Part {
   roughness: number;
   /** How metallic it is, from 0 to 1 (see Material). */
   metalness: number;
+  /** A pattern made by code that mixes a second color into its own, or none. */
+  pattern: Pattern | null;
+}
+
+/**
+ * Where the pattern's value (see patterns.ts) is 1, the part takes the pattern's color; where it is
+ * 0, its own. The pattern moves with the part, and `scale` sets the size of its features, in units.
+ */
+export interface Pattern {
+  kind: PatternKind;
+  color: string;
+  scale: number;
+}
+
+/** How large a new pattern's features are, in units: a fist is about 0.1. */
+export const DEFAULT_PATTERN_SCALE = 0.15;
+
+/**
+ * The pattern a part gets when `kind` is picked for it: its own changed to that kind, or a new one
+ * in a darker shade of its color. Null for no pattern.
+ */
+export function choosePattern(part: Part, kind: PatternKind | null): Pattern | null {
+  if (kind === null) return null;
+  return part.pattern ? { ...part.pattern, kind } : { kind, color: shade(part.color, 0.6), scale: DEFAULT_PATTERN_SCALE };
 }
 
 /** The color of a new part: clay. */
@@ -69,7 +94,7 @@ export function starterCharacter(): Character {
 }
 
 function part(id: string, name: string, shape: Shape, blend: number, mirror: boolean): Part {
-  return { id, name, shape, blend, carve: false, mirror, hidden: false, locked: false, color: DEFAULT_COLOR, ...DEFAULT_MATERIAL };
+  return { id, name, shape, blend, carve: false, mirror, hidden: false, locked: false, color: DEFAULT_COLOR, ...DEFAULT_MATERIAL, pattern: null };
 }
 
 const NEW_SHAPES: Record<ShapeKind, Shape> = {
@@ -211,7 +236,19 @@ function parsePart(p: unknown, where: string, ids: Set<string>): Part {
     color: color.toLowerCase(),
     roughness: fraction('roughness', roughness),
     metalness: fraction('metalness', metalness),
+    // Files saved before parts could have a pattern have none.
+    pattern: p.pattern === undefined || p.pattern === null ? null : parsePattern(p.pattern, where),
   };
+}
+
+function parsePattern(p: unknown, where: string): Pattern {
+  if (!isObject(p)) throw new Error(`${where}: pattern must be an object, or null.`);
+  if (!PATTERN_KINDS.includes(p.kind as PatternKind)) {
+    throw new Error(`${where}: pattern kind must be ${PATTERN_KINDS.map((k) => `"${k}"`).join(', ')}.`);
+  }
+  if (!isHexColor(p.color)) throw new Error(`${where}: pattern color must be written #rrggbb.`);
+  if (!isFiniteNumber(p.scale) || p.scale <= 0) throw new Error(`${where}: pattern scale must be a number > 0.`);
+  return { kind: p.kind as PatternKind, color: p.color.toLowerCase(), scale: p.scale };
 }
 
 function parseShape(s: unknown, where: string): Shape {

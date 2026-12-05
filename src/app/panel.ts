@@ -1,8 +1,9 @@
-import type { Part, PartPatch, Shape } from '../core/character';
+import { choosePattern, type Part, type PartPatch, type Pattern, type Shape } from '../core/character';
 import type { Editor } from '../core/editor';
 import { handlesOf, moveHandle } from '../core/handles';
 import type { EditAction } from '../core/keymap';
 import { MATERIAL_PRESETS, presetName } from '../core/materials';
+import { PATTERN_KINDS, type PatternKind } from '../core/patterns';
 import type { Axis, Vec3 } from '../core/vec3';
 import { el, withShortcut } from './dom';
 
@@ -27,6 +28,15 @@ const LABELS: Record<Shape['kind'], string> = {
 /** The value of the material menu when the part's material is none of the presets. */
 const CUSTOM = 'custom';
 
+/** The value of the pattern menu when the part has none. */
+const NONE = 'none';
+
+const PATTERN_LABELS: Record<PatternKind, string> = {
+  noise: 'Noise',
+  cells: 'Cells',
+  stripes: 'Stripes',
+};
+
 const AXES: [Axis, string][] = [
   ['x', 'X (side to side)'],
   ['y', 'Y (up and down)'],
@@ -44,7 +54,7 @@ export class Panel {
   private bindings: Binding[] = [];
   /** The buttons that move the selected part along the list. */
   private moveButtons: { up: HTMLButtonElement; down: HTMLButtonElement } | null = null;
-  /** The part (and kind) the property form was built for: undefined until the first render. */
+  /** The part (and kind, and pattern or not) the property form was built for: undefined until the first render. */
   private builtFor: string | null | undefined;
 
   constructor(root: HTMLElement, editor: Editor, shortcutOf: (action: EditAction) => string) {
@@ -91,7 +101,8 @@ export class Panel {
       }),
     );
 
-    const key = selectedPart ? `${selectedPart.id}:${selectedPart.shape.kind}` : null;
+    // The form depends on the part, the kind of its shape, and whether it has a pattern.
+    const key = selectedPart ? `${selectedPart.id}:${selectedPart.shape.kind}:${selectedPart.pattern !== null}` : null;
     if (key !== this.builtFor) {
       this.buildProperties(selectedPart);
       this.builtFor = key;
@@ -131,10 +142,11 @@ export class Panel {
     fields.push(
       ...this.sizeFields(part.shape.kind),
       this.sliderField('Blend', 0, 0.4, (p) => p.blend, (_, blend) => ({ blend })),
-      this.colorField(),
+      this.colorField('Color', (p) => p.color, (_, color) => ({ color })),
       this.materialField(),
       this.sliderField('Roughness', 0, 1, (p) => p.roughness, (_, roughness) => ({ roughness })),
       this.sliderField('Metalness', 0, 1, (p) => p.metalness, (_, metalness) => ({ metalness })),
+      ...this.patternFields(part),
       this.orderField(),
       this.checkboxField('Carve out of the parts above', (p) => p.carve, (carve) => ({ carve })),
       this.checkboxField('Mirror left/right', (p) => p.mirror, (mirror) => ({ mirror })),
@@ -274,15 +286,44 @@ export class Panel {
   }
 
   /** Like a slider, the color previews while it is being picked, and records one step once chosen. */
-  private colorField(): HTMLElement {
+  private colorField(label: string, read: (p: Part) => string, patch: (p: Part, color: string) => PartPatch): HTMLElement {
     const input = el('input', { type: 'color' });
-    input.addEventListener('input', () => this.editor.updateSelected({ color: input.value }, true));
+    const apply = () => {
+      const part = this.editor.selectedPart;
+      if (part) this.editor.updateSelected(patch(part, input.value), true);
+    };
+    input.addEventListener('input', apply);
     input.addEventListener('change', () => {
-      this.editor.updateSelected({ color: input.value }, true);
+      apply();
       this.editor.commitPreview();
     });
-    this.bindings.push({ input, read: (p) => p.color });
-    return el('label', { className: 'field' }, el('span', {}, 'Color'), input);
+    this.bindings.push({ input, read });
+    return el('label', { className: 'field' }, el('span', {}, label), input);
+  }
+
+  /** A pattern made by code, and once there is one, its color and the size of its features. */
+  private patternFields(part: Part): HTMLElement[] {
+    const select = el(
+      'select',
+      {},
+      el('option', { value: NONE }, 'None'),
+      ...PATTERN_KINDS.map((kind) => el('option', { value: kind }, PATTERN_LABELS[kind])),
+    );
+    select.addEventListener('change', () => {
+      const selected = this.editor.selectedPart;
+      const kind = select.value === NONE ? null : (select.value as PatternKind);
+      if (selected) this.editor.updateSelected({ pattern: choosePattern(selected, kind) });
+    });
+    this.bindings.push({ input: select, read: (p) => p.pattern?.kind ?? NONE });
+    const fields = [el('label', { className: 'field' }, el('span', {}, 'Pattern'), select)];
+    if (part.pattern === null) return fields;
+    // The form is rebuilt when the pattern comes or goes, so the part has one while these show.
+    const withPattern = (p: Part, change: Partial<Pattern>): PartPatch => ({ pattern: { ...p.pattern!, ...change } });
+    return [
+      ...fields,
+      this.colorField('Pattern color', (p) => p.pattern!.color, (p, color) => withPattern(p, { color })),
+      this.sliderField('Pattern size', 0.02, 0.6, (p) => p.pattern!.scale, (p, scale) => withPattern(p, { scale })),
+    ];
   }
 
   /** Ready-made materials, which set the roughness and metalness below; "Custom" when neither matches one. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addPart, createCharacter, DEFAULT_COLOR, starterCharacter, updatePart, type Part, type Shape } from '../src/core/character';
+import { addPart, createCharacter, DEFAULT_COLOR, starterCharacter, updatePart, type Part, type Pattern, type Shape } from '../src/core/character';
 import { compileField, type Box, type ScalarField } from '../src/core/field';
-import { meshCharacter, paintMesh, polygonize, sameSurface, type Mesh, type Surface } from '../src/core/mesher';
+import { meshCharacter, paintMesh, paintOf, polygonize, sameSurface, type Mesh, type Surface } from '../src/core/mesher';
 import { DEFAULT_MATERIAL } from '../src/core/materials';
 import type { Vec3 } from '../src/core/vec3';
 import { sdCapsule, sdSphere } from '../src/core/sdf';
@@ -311,12 +311,60 @@ describe('paintMesh', () => {
   });
 });
 
+describe('patterns', () => {
+  const ball = (center: Vec3, pattern: Pattern | null, mirror = false) => {
+    const { character, id } = addPart(createCharacter(), 'sphere');
+    return updatePart(character, id, { shape: { kind: 'sphere', center, radius: 0.3 }, blend: 0, color: '#ffffff', pattern, mirror });
+  };
+  const black: Pattern = { kind: 'noise', color: '#000000', scale: 0.1 };
+
+  it('mixes the part’s color with the pattern’s, differently from place to place', () => {
+    const m = meshCharacter(ball([0, 0, 0], black), 40);
+    const greys = vertexColors(m).map(([r, g, b]) => {
+      // White and black mixed: a grey, from black to white.
+      expect(g).toBeCloseTo(r, 5);
+      expect(b).toBeCloseTo(r, 5);
+      expect(r >= 0 && r <= 1).toBe(true);
+      return r;
+    });
+    expect(Math.max(...greys) - Math.min(...greys)).toBeGreaterThan(0.5);
+  });
+
+  it('moves the pattern with the part', () => {
+    const here = paintOf(ball([0, 0, 0], black).parts[0]);
+    const there = paintOf(ball([0.5, 0.25, -1], black).parts[0]);
+    for (const [x, y, z] of [[0.3, 0, 0], [-0.1, 0.2, 0.15], [0.05, -0.25, -0.1]] as Vec3[]) {
+      const [r, g, b] = there(x + 0.5, y + 0.25, z - 1);
+      expect([r, g, b].map((c) => c.toFixed(6))).toEqual(here(x, y, z).map((c) => c.toFixed(6)));
+    }
+  });
+
+  it('mirrors the pattern on a mirrored part’s copy', () => {
+    const part = ball([0.4, 0.1, 0], { ...black, kind: 'cells' }, true).parts[0];
+    const paint = paintOf(part);
+    for (const [x, y, z] of [[0.5, 0.2, 0.1], [0.3, -0.1, 0.2], [0.65, 0, -0.15]] as Vec3[]) {
+      expect(paint(-x, y, z)).toEqual(paint(x, y, z));
+    }
+    // Without the mirror, the other side is just further along the pattern.
+    const plain = paintOf({ ...part, mirror: false });
+    expect(plain(-0.5, 0.2, 0.1)).not.toEqual(plain(0.5, 0.2, 0.1));
+  });
+
+  it('scales the pattern with its size', () => {
+    const part = ball([0, 0, 0], black).parts[0];
+    const small = paintOf(part);
+    const large = paintOf({ ...part, pattern: { ...black, scale: 0.2 } });
+    expect(large(0.2, 0.1, -0.06)).toEqual(small(0.1, 0.05, -0.03));
+  });
+});
+
 describe('sameSurface', () => {
   const golem = starterCharacter();
 
-  it('tells when only colors or materials changed', () => {
+  it('tells when only colors, materials or patterns changed', () => {
     expect(sameSurface(golem, updatePart(golem, 'part-2', { color: '#3a7bd5' }))).toBe(true);
     expect(sameSurface(golem, updatePart(golem, 'part-2', { roughness: 0.3, metalness: 1 }))).toBe(true);
+    expect(sameSurface(golem, updatePart(golem, 'part-2', { pattern: { kind: 'cells', color: '#000000', scale: 0.1 } }))).toBe(true);
   });
 
   it('tells when the surface changed', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHexColor, linearRgb } from '../src/core/color';
+import { isHexColor, linearRgb, shade } from '../src/core/color';
 
 describe('isHexColor', () => {
   it('accepts #rrggbb, in small letters or capitals', () => {
@@ -26,5 +26,13 @@ describe('linearRgb', () => {
   it('turns the screen’s mid-grey into much less light', () => {
     // sRGB 128 / 255 is about 22% of white's light.
     for (const c of linearRgb('#808080')) expect(c).toBeCloseTo(0.21586, 5);
+  });
+});
+
+describe('shade', () => {
+  it('scales each channel, rounded, and stays a #rrggbb color', () => {
+    expect(shade('#b59f86', 0.6)).toBe('#6d5f50');
+    expect(shade('#ffffff', 0)).toBe('#000000');
+    expect(shade('#808080', 2)).toBe('#ffffff');
   });
 });
