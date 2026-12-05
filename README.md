@@ -45,14 +45,15 @@ These are the defaults. The **Shortcuts** button lists every shortcut, with the 
 1. **Shapes.** Each part is a signed distance function, negative inside and positive outside (`src/core/sdf.ts`). It is exact for every shape but the ellipsoid, whose distance has no closed form: Golem estimates it, exactly on the surface and closely near it. The parts are combined in list order with a polynomial smooth minimum: a part's *blend* is the width of the band over which it melts into the parts before it. A carving part is cut out of them instead, with the matching smooth maximum, and its blend rounds the rim of the hollow. A mirrored part adds a copy reflected across the X = 0 plane (`src/core/field.ts`). The field can also tell how much each part makes the surface at a point: weights that ease from one part to the next across each blend, and give a hollow to the part that carves it. Each vertex of the mesh mixes the colors of the parts with these weights, in linear light (each part's own color first mixed with its pattern's, see `src/core/patterns.ts`), and each triangle takes the material that prevails at its vertices: glTF cannot vary a material across a surface, only from one set of triangles to the next.
 2. **Meshing.** The field is sampled on a regular grid and polygonized with surface nets: one vertex in each cell the surface crosses, then one quad for each grid edge it crosses. Where two sheets of the surface cross the same cell, or the same face of a cell, as along a sharp crease, each sheet gets its own vertex there: the mesh is always a clean manifold, as 3D printing needs, with every edge shared by two triangles and every vertex surrounded by a single fan of them. Normals come from the gradient of the field (`src/core/mesher.ts`).
 3. **Export.** The mesh is written by hand as a binary glTF 2.0 file, with its colors as vertex colors (`COLOR_0`), and a primitive for each material, whose base color is white so that the vertex colors show as they are (`src/core/gltf.ts`).
-4. **Editing.** Characters are immutable: every edit returns a new one, which makes undo a list of snapshots (`src/core/history.ts`, `src/core/editor.ts`).
+4. **Unwrapping.** For a texture, the mesh can be unwrapped (`src/core/unwrap.ts`): triangles that face the same way, towards ±X, ±Y or ±Z, make a chart, flattened by looking at it from that side, so that no triangle is squeezed by more than half; a chart that would cover itself once flat is cut, and the charts are packed into a square, a few texels apart. It is the first step towards patterns finer than a grid cell.
+5. **Editing.** Characters are immutable: every edit returns a new one, which makes undo a list of snapshots (`src/core/history.ts`, `src/core/editor.ts`).
 
 `src/core` depends on neither the DOM nor Three.js, and is covered by the unit tests. Three.js is used only to display the result (`src/app`).
 
 ## Project layout
 
 ```
-src/core/     shapes, colors, materials, patterns, distance field, mesher, glTF export, undo history, editing session, flying, shortcuts
+src/core/     shapes, colors, materials, patterns, distance field, mesher, UV unwrapping, glTF export, undo history, editing session, flying, shortcuts
 src/app/      the user interface: 3D view (Three.js), side panel, toolbar, shortcuts dialog
 tests/        unit tests for src/core
 ```
