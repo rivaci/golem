@@ -23,6 +23,7 @@ leaves older files as they are. Changing what an existing field means needs
 - [x] `S` Opening a file can leave a different part selected: the selection is kept whenever the new file has a part with the same id
 - [x] `S` A mirrored part close to the middle but not exactly on it (x = 0.003 after a drag) overlaps its own copy and swells
 - [x] `S` Without WebGL (turned off in the browser, or no graphics driver), the page stays blank with no message: the 3D view fails to start, and the rest of the editor with it
+- [ ] `M` A sharp crease (a blend of 0 or near it, or the rim of a hollow) that crosses the grid at an angle can leave a few edges shared by four triangles: the mesh has no holes, but it is not a clean manifold, which 3D printing needs. Surface nets put a single vertex in a cell even where two sheets of the surface cross it
 
 ## 1. Modeling
 
