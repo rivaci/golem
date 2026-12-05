@@ -35,6 +35,7 @@ leaves older files as they are. Changing what an existing field means needs
 - [x] `M` Carving parts, subtracted with a smooth difference (eye sockets, mouths)
 - [ ] `M` Let the field tell how much each part contributes at a point, not only the distance
 - [ ] `M` A color per part, blended into vertex colors and exported to glTF (needs the item above)
+- [ ] `M` A material per part: roughness, metalness and a few presets (clay, stone, metal, skin), blended like the colors. glTF has no roughness or metalness per vertex, so the export splits the mesh by the material that prevails, while the colors stay blended (needs the item above)
 
 ## 2. Mesh quality and speed
 
