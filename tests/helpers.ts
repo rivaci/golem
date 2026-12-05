@@ -25,6 +25,37 @@ export function isClosed(mesh: Mesh): boolean {
   return true;
 }
 
+/**
+ * True when the mesh is a clean manifold, as 3D printing needs: closed and consistently oriented
+ * (see isClosed), and every vertex surrounded by a single fan of triangles, rather than two surfaces
+ * touching at that vertex.
+ */
+export function isManifold(mesh: Mesh): boolean {
+  if (!isClosed(mesh)) return false;
+  // Around each vertex, each of its triangles leads from one neighbor to the next.
+  const next = new Map<number, Map<number, number>>();
+  const { indices } = mesh;
+  for (let t = 0; t < indices.length; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const vertex = indices[t + e];
+      if (!next.has(vertex)) next.set(vertex, new Map());
+      next.get(vertex)!.set(indices[t + ((e + 1) % 3)], indices[t + ((e + 2) % 3)]);
+    }
+  }
+  for (const fan of next.values()) {
+    // Going round from one neighbor must pass every triangle before coming back.
+    const start = fan.keys().next().value!;
+    let steps = 0;
+    let at = start;
+    do {
+      at = fan.get(at)!;
+      steps++;
+    } while (at !== start && steps <= fan.size);
+    if (steps !== fan.size) return false;
+  }
+  return true;
+}
+
 /** The enclosed volume, positive when the triangles face outwards. */
 export function volume(mesh: Mesh): number {
   const { positions: p, indices } = mesh;

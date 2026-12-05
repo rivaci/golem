@@ -3,7 +3,7 @@ import { addPart, createCharacter, starterCharacter, updatePart, type Shape } fr
 import type { Box, ScalarField } from '../src/core/field';
 import { meshCharacter, polygonize } from '../src/core/mesher';
 import { sdCapsule, sdSphere } from '../src/core/sdf';
-import { isClosed, pieceCount, triangleCount, volume } from './helpers';
+import { isClosed, isManifold, pieceCount, triangleCount, volume } from './helpers';
 
 const unitSphere: ScalarField = (x, y, z) => sdSphere(x, y, z, [0, 0, 0], 1);
 const unitBox: Box = { min: [-1, -1, -1], max: [1, 1, 1] };
@@ -56,6 +56,18 @@ describe('polygonize', () => {
     const m = polygonize(two, { min: [-1.5, -0.5, -0.5], max: [1.5, 0.5, 0.5] }, 60);
     expect(pieceCount(m)).toBe(2);
     expect(isClosed(m)).toBe(true);
+  });
+
+  it('keeps shapes apart that nearly touch within a grid cell, rather than pinching them together', () => {
+    // Two balls 0.03 apart along the diagonal, in cells 0.05 wide or so.
+    const d = (0.5 + 0.015) / Math.sqrt(3);
+    const two: ScalarField = (x, y, z) =>
+      Math.min(sdSphere(x, y, z, [-d, -d, -d], 0.5), sdSphere(x, y, z, [d, d, d], 0.5));
+    for (const res of [40, 41, 43]) {
+      const m = polygonize(two, unitBox, res);
+      expect(pieceCount(m)).toBe(2);
+      expect(isManifold(m)).toBe(true);
+    }
   });
 
   it('gets finer as the resolution grows', () => {
@@ -128,8 +140,17 @@ describe('meshCharacter', () => {
       64,
     );
     expect(pieceCount(m)).toBe(1);
+    expect(isManifold(m)).toBe(true); // the sharp rim of the hollow included
     // The ball, less the lens where the two spheres overlap.
     expect(volume(m) / ((4 / 3) * Math.PI * 0.5 ** 3 - lensVolume(0.5, 0.3, 0.5))).toBeCloseTo(1, 1);
+  });
+
+  it('keeps a sharp crease a clean manifold where it crosses the grid at an angle', () => {
+    const c = withParts(
+      { shape: { kind: 'sphere', center: [-0.2, -0.2, -0.2], radius: 0.5 } },
+      { shape: { kind: 'sphere', center: [0.2, 0.2, 0.2], radius: 0.5 } },
+    );
+    for (const res of [52, 76]) expect(isManifold(meshCharacter(c, res))).toBe(true);
   });
 
   it('cuts a part in two with a carving part right across it', () => {
@@ -141,6 +162,11 @@ describe('meshCharacter', () => {
       64,
     );
     expect(pieceCount(m)).toBe(2);
+    expect(isManifold(m)).toBe(true);
+  });
+
+  it('meshes the starter golem as a clean manifold at the editor’s levels of detail', () => {
+    for (const res of [40, 48, 80]) expect(isManifold(meshCharacter(starterCharacter(), res))).toBe(true);
   });
 
   it('meshes the starter golem as a single closed piece', () => {
