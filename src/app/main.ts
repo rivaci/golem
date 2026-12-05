@@ -9,6 +9,7 @@ import {
 } from '../core/character';
 import { Editor } from '../core/editor';
 import { partAt } from '../core/field';
+import { FLY_SPEED, savedSpeed } from '../core/fly';
 import { exportGlb } from '../core/gltf';
 import { moveHandle } from '../core/handles';
 import { meshCharacter, type Mesh } from '../core/mesher';
@@ -16,6 +17,7 @@ import { Panel } from './panel';
 import { Viewport } from './viewport';
 
 const STORAGE_KEY = 'golem.character';
+const FLY_SPEED_KEY = 'golem.flySpeed';
 /** Mesh detail while a slider or a handle is being dragged, so that the preview keeps up. */
 const DRAG_RESOLUTION = 40;
 
@@ -28,6 +30,8 @@ const statusBar = $<HTMLElement>('#status');
 const emptyHint = $<HTMLElement>('#empty-hint');
 const addButton = $<HTMLButtonElement>('#add-button');
 const addMenu = $<HTMLElement>('#add-menu');
+const flySpeedInput = $<HTMLInputElement>('#fly-speed');
+const flySpeedOutput = $<HTMLOutputElement>('#fly-speed-value');
 
 const viewport = startViewport();
 const panel = new Panel($('#panel'), editor);
@@ -43,7 +47,10 @@ function startViewport(): Viewport | null {
         if (part) editor.updateSelected({ shape: moveHandle(part.shape, key, position) }, true);
       },
       onHandleRelease: () => editor.commitPreview(),
-      onFlySpeedChange: (speed) => showMessage(`Flying at ${Number(speed.toPrecision(2))} units per second.`),
+      onFlySpeedChange: (speed) => {
+        setFlySpeed(speed);
+        showMessage(`Flying at ${Number(speed.toPrecision(2))} units per second.`);
+      },
     });
   } catch (error) {
     console.error(error);
@@ -164,6 +171,34 @@ fileInput.addEventListener('change', async () => {
     showMessage(`Could not open ${file.name}: ${(error as Error).message}`, true);
   }
 });
+
+// ── Flying speed ─────────────────────────────────────────────────────────────────────────
+
+/** Gives the flying speed to the 3D view, shows it on its slider, and keeps it for the next visit. */
+function setFlySpeed(speed: number): void {
+  if (viewport) viewport.flySpeed = speed;
+  flySpeedInput.value = String(Math.log(speed));
+  flySpeedOutput.value = String(Number(speed.toPrecision(2)));
+  try {
+    localStorage.setItem(FLY_SPEED_KEY, String(speed));
+  } catch {
+    // Storage can be full or disabled; the speed then lasts until the page is closed.
+  }
+}
+
+function restoreFlySpeed(): number {
+  try {
+    return savedSpeed(localStorage.getItem(FLY_SPEED_KEY));
+  } catch {
+    return savedSpeed(null);
+  }
+}
+
+// The slider moves along the logarithm of the speed, as the wheel does: each step multiplies it.
+flySpeedInput.min = String(Math.log(FLY_SPEED.min));
+flySpeedInput.max = String(Math.log(FLY_SPEED.max));
+flySpeedInput.addEventListener('input', () => setFlySpeed(Math.exp(Number(flySpeedInput.value))));
+setFlySpeed(restoreFlySpeed());
 
 // ── Toolbar and keyboard ─────────────────────────────────────────────────────────────────
 

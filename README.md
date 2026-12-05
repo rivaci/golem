@@ -32,7 +32,7 @@ npm run build   # type-check, then build into dist/
 
 Shortcuts: `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+D` duplicate the selected part, `Alt+↑` / `Alt+↓` move it up or down the list, `Delete` remove it, `Esc` deselect.
 
-In the 3D view, drag to orbit, middle-drag (or Shift-drag) to pan and scroll to zoom. Hold the right button to fly: the mouse looks around, `W` `A` `S` `D` move forward, left, back and right, `Q` and `E` down and up, and the wheel sets the speed. Keys are read by where they sit on the keyboard: on an AZERTY keyboard, they are `Z` `Q` `S` `D`, then `A` and `E`.
+In the 3D view, drag to orbit, middle-drag (or Shift-drag) to pan and scroll to zoom. Hold the right button to fly: the mouse looks around, `W` `A` `S` `D` move forward, left, back and right, `Q` and `E` down and up, and the wheel sets the speed (so does the *Fly speed* slider in the toolbar, and the browser keeps it for the next visit). Keys are read by where they sit on the keyboard: on an AZERTY keyboard, they are `Z` `Q` `S` `D`, then `A` and `E`.
 
 ## How it works
 

@@ -81,7 +81,8 @@ export class Viewport {
   private pressedAt: { x: number; y: number } | null = null;
   private renderQueued = false;
   private flight: Flight | null = null;
-  private flySpeed = FLY_SPEED.start;
+  /** How fast the camera flies, in units per second: the wheel changes it during a flight. */
+  flySpeed = FLY_SPEED.start;
 
   constructor(container: HTMLElement, events: ViewportEvents) {
     this.container = container;

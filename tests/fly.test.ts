@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { changeSpeed, FLY_SPEED, flyDirection, turn } from '../src/core/fly';
+import { changeSpeed, FLY_SPEED, flyDirection, savedSpeed, turn } from '../src/core/fly';
 import type { Vec3 } from '../src/core/vec3';
 
 function expectVector(actual: Vec3, expected: Vec3): void {
@@ -78,5 +78,20 @@ describe('changeSpeed', () => {
     expect(speed).toBe(FLY_SPEED.max);
     for (let i = 0; i < 100; i++) speed = changeSpeed(speed, 1);
     expect(speed).toBe(FLY_SPEED.min);
+  });
+});
+
+describe('savedSpeed', () => {
+  it('reads back a saved speed', () => {
+    expect(savedSpeed('2.5')).toBe(2.5);
+  });
+
+  it('keeps a saved speed within the limits', () => {
+    expect(savedSpeed('50')).toBe(FLY_SPEED.max);
+    expect(savedSpeed('0.01')).toBe(FLY_SPEED.min);
+  });
+
+  it('starts at the usual speed when nothing usable was saved', () => {
+    for (const saved of [null, '', 'fast', '0', '-2', 'Infinity']) expect(savedSpeed(saved)).toBe(FLY_SPEED.start);
   });
 });

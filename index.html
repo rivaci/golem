@@ -30,6 +30,12 @@
           <option value="128">High</option>
         </select>
       </label>
+      <span class="separator"></span>
+      <label class="detail" title="How fast the camera flies while the right button is held, in units per second (the wheel changes it too)">
+        Fly speed
+        <input type="range" id="fly-speed" step="any" />
+        <output id="fly-speed-value"></output>
+      </label>
       <span class="grow"></span>
       <button data-action="new" title="Start from an empty character">New</button>
       <button data-action="open" title="Open a .golem.json file">Open…</button>

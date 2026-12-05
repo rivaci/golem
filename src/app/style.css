@@ -79,6 +79,14 @@ body {
   color: var(--muted);
 }
 
+.detail input[type='range'] {
+  width: 90px;
+}
+
+.detail output {
+  min-width: 2.2em;
+}
+
 button,
 select,
 input[type='text'],

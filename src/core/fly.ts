@@ -55,6 +55,15 @@ export function turn(yaw: number, pitch: number, dx: number, dy: number): { yaw:
 
 /** The flying speed after a turn of the wheel: forward (`deltaY` < 0) speeds up, back slows down. */
 export function changeSpeed(speed: number, deltaY: number): number {
-  const next = deltaY < 0 ? speed * SPEED_STEP : deltaY > 0 ? speed / SPEED_STEP : speed;
-  return Math.min(Math.max(next, FLY_SPEED.min), FLY_SPEED.max);
+  return withinLimits(deltaY < 0 ? speed * SPEED_STEP : deltaY > 0 ? speed / SPEED_STEP : speed);
+}
+
+/** A flying speed saved as text, kept within limits: the starting speed when nothing usable was saved. */
+export function savedSpeed(saved: string | null): number {
+  const speed = Number(saved);
+  return saved !== null && Number.isFinite(speed) && speed > 0 ? withinLimits(speed) : FLY_SPEED.start;
+}
+
+function withinLimits(speed: number): number {
+  return Math.min(Math.max(speed, FLY_SPEED.min), FLY_SPEED.max);
 }
