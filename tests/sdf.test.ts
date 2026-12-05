@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus, smoothMin } from '../src/core/sdf';
+import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus, smoothMax, smoothMin } from '../src/core/sdf';
 import type { Vec3 } from '../src/core/vec3';
 
 describe('sdSphere', () => {
@@ -175,5 +175,20 @@ describe('smoothMin', () => {
 
   it('does not depend on the order of its arguments', () => {
     expect(smoothMin(0.1, 0.3, 0.4)).toBeCloseTo(smoothMin(0.3, 0.1, 0.4));
+  });
+});
+
+describe('smoothMax', () => {
+  it('is the plain maximum when k is 0', () => {
+    expect(smoothMax(0.2, -0.1, 0)).toBe(0.2);
+  });
+
+  it('never goes below the maximum, nor more than k / 4 above it', () => {
+    const k = 0.4;
+    for (const [x, y] of [[0, 0], [0.1, 0.3], [-0.2, 0.05], [0.25, 0.2]]) {
+      const m = Math.max(x, y);
+      expect(smoothMax(x, y, k)).toBeGreaterThanOrEqual(m);
+      expect(smoothMax(x, y, k)).toBeLessThanOrEqual(m + k / 4 + 1e-12);
+    }
   });
 });

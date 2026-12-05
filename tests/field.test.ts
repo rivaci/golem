@@ -3,11 +3,11 @@ import { addPart, createCharacter, updatePart, type Character, type Shape } from
 import { compileField, partAt } from '../src/core/field';
 import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus } from '../src/core/sdf';
 
-function withShapes(...shapes: { shape: Shape; blend?: number; mirror?: boolean }[]): Character {
+function withShapes(...shapes: { shape: Shape; blend?: number; mirror?: boolean; carve?: boolean }[]): Character {
   let c = createCharacter();
-  for (const { shape, blend = 0, mirror = false } of shapes) {
+  for (const { shape, blend = 0, mirror = false, carve = false } of shapes) {
     const added = addPart(c, shape.kind);
-    c = updatePart(added.character, added.id, { shape, blend, mirror });
+    c = updatePart(added.character, added.id, { shape, blend, mirror, carve });
   }
   return c;
 }
@@ -123,6 +123,60 @@ describe('compileField', () => {
     const c = withShapes({ shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } });
     expect(compileField(updatePart(c, 'part-1', { hidden: true })).bounds).toBeNull();
   });
+
+  const ball: { shape: Shape } = { shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } };
+
+  it('carves a carving part out of the parts before it', () => {
+    const { field } = compileField(withShapes(ball, { shape: { kind: 'sphere', center: [0.5, 0, 0], radius: 0.3 }, carve: true }));
+    // Inside the hollow, the field measures to the carved surface.
+    expect(field(0.3, 0, 0)).toBeCloseTo(0.1);
+    // Away from it, the ball is left as it was.
+    expect(field(-0.4, 0, 0)).toBeCloseTo(-0.1);
+  });
+
+  it('does not carve the parts after it', () => {
+    const { field } = compileField(
+      withShapes(
+        ball,
+        { shape: { kind: 'sphere', center: [0.5, 0, 0], radius: 0.3 }, carve: true },
+        { shape: { kind: 'sphere', center: [0.4, 0, 0], radius: 0.15 } },
+      ),
+    );
+    // An eye in its socket: the sphere listed after the hollow fills part of it again.
+    expect(field(0.4, 0, 0)).toBeCloseTo(-0.15);
+  });
+
+  it('rounds the rim of the hollow with its blend', () => {
+    const rim = (blend: number) =>
+      compileField(withShapes(ball, { shape: { kind: 'sphere', center: [0.5, 0, 0], radius: 0.5 }, carve: true, blend })).field(
+        0.25,
+        Math.sqrt(0.1875),
+        0,
+      );
+    // Where the two surfaces cross, a blend of 0.2 takes off 0.2 / 4 more.
+    expect(rim(0)).toBeCloseTo(0);
+    expect(rim(0.2)).toBeCloseTo(0.05);
+  });
+
+  it('carves a mirrored carving part on both sides', () => {
+    const { field } = compileField(
+      withShapes(ball, { shape: { kind: 'sphere', center: [0.5, 0, 0], radius: 0.3 }, carve: true, mirror: true }),
+    );
+    expect(field(-0.3, 0, 0)).toBeCloseTo(0.1);
+  });
+
+  it('leaves carving parts out of its bounds, blend included: carving only takes away', () => {
+    const { bounds } = compileField(
+      withShapes(ball, { shape: { kind: 'sphere', center: [0.5, 0, 0], radius: 0.4 }, carve: true, blend: 0.4 }),
+    );
+    expect(bounds).toEqual({ min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] });
+  });
+
+  it('is empty when no part adds to the surface', () => {
+    const { field, bounds } = compileField(withShapes({ ...ball, carve: true }));
+    expect(bounds).toBeNull();
+    expect(field(0, 0, 0)).toBe(Infinity);
+  });
 });
 
 describe('partAt', () => {
@@ -148,6 +202,15 @@ describe('partAt', () => {
     const locked = updatePart(c, 'part-1', { locked: true });
     expect(partAt(locked, [0, 0.5, 0])).toBeNull();
     expect(partAt(locked, [1.5, 0.2, 0])).toBe('part-2');
+  });
+
+  it('finds a carving part from a point on the hollow it carves', () => {
+    const carved = withShapes(
+      { shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } },
+      { shape: { kind: 'sphere', center: [0.5, 0, 0], radius: 0.3 }, carve: true },
+    );
+    expect(partAt(carved, [0.2, 0, 0])).toBe('part-2');
+    expect(partAt(carved, [-0.5, 0, 0])).toBe('part-1');
   });
 
   it('never picks a hidden part', () => {

@@ -77,7 +77,7 @@ describe('editing parts', () => {
     expect(id).toBe('part-6');
     expect(character.parts.map((p) => p.id)).toEqual(['part-1', 'part-2', 'part-3', 'part-6', 'part-4', 'part-5']);
     const [original, copy] = character.parts.slice(2, 4);
-    expect(copy).toMatchObject({ name: 'Arm copy', blend: original.blend, mirror: original.mirror });
+    expect(copy).toMatchObject({ name: 'Arm copy', blend: original.blend, carve: original.carve, mirror: original.mirror });
   });
 
   it('moves the copy a little to the side, so that it does not hide in its original', () => {
@@ -170,6 +170,7 @@ describe('character files', () => {
     ['a missing mirror flag', (d) => (delete d.parts[2].mirror, d), /mirror must be true or false/],
     ['a hidden flag that is not true or false', (d) => ((d.parts[0].hidden = 'yes'), d), /hidden must be true or false/],
     ['a locked flag that is not true or false', (d) => ((d.parts[0].locked = 1), d), /locked must be true or false/],
+    ['a carve flag that is not true or false', (d) => ((d.parts[0].carve = 'no'), d), /carve must be true or false/],
   ];
   for (const [what, corrupt, message] of cases) {
     it(`rejects ${what}`, () => {
@@ -188,6 +189,21 @@ describe('character files', () => {
       delete part.hidden;
       delete part.locked;
     }
+    expect(parseCharacter(JSON.stringify(old))).toEqual(starterCharacter());
+  });
+
+  it('adds parts that do not carve', () => {
+    expect(addPart(createCharacter(), 'sphere').character.parts[0].carve).toBe(false);
+  });
+
+  it('keeps carving parts carving', () => {
+    const c = updatePart(starterCharacter(), 'part-2', { carve: true });
+    expect(parseCharacter(serializeCharacter(c))).toEqual(c);
+  });
+
+  it('reads files saved before parts could carve, with parts that add', () => {
+    const old = JSON.parse(serializeCharacter(starterCharacter()));
+    for (const part of old.parts) delete part.carve;
     expect(parseCharacter(JSON.stringify(old))).toEqual(starterCharacter());
   });
 

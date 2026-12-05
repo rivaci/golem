@@ -243,7 +243,7 @@ function refresh(): void {
   buttons.get('redo')!.disabled = !editor.canRedo;
   buttons.get('duplicate')!.disabled = selectedPart === null;
   buttons.get('delete')!.disabled = selectedPart === null;
-  buttons.get('export')!.disabled = character.parts.every((p) => p.hidden);
+  buttons.get('export')!.disabled = character.parts.every((p) => p.hidden || p.carve);
   emptyHint.hidden = viewport === null || character.parts.length > 0;
 }
 

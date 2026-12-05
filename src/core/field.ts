@@ -1,5 +1,5 @@
 import type { Character, Shape } from './character';
-import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus, smoothMin } from './sdf';
+import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus, smoothMax, smoothMin } from './sdf';
 import { mirrorX, type Vec3 } from './vec3';
 
 export type ScalarField = (x: number, y: number, z: number) => number;
@@ -15,6 +15,7 @@ interface Primitive {
   locked: boolean;
   shape: Shape;
   blend: number;
+  carve: boolean;
   copy: Shape | null;
   /** How wide the part melts into its own copy (see limitCopyBlend). */
   copyBlend: number;
@@ -22,20 +23,24 @@ interface Primitive {
 
 /**
  * The whole character as one signed distance field: the visible parts, in list order, each melted
- * into the previous ones with its own blend (a mirrored part is first melted into its copy).
- * Also returns a box that contains the surface, or null when there is nothing to show.
+ * into the previous ones with its own blend, or carved out of them (a mirrored part is first melted
+ * into its copy). Also returns a box that contains the surface, or null when there is nothing to show.
  */
 export function compileField(character: Character): { field: ScalarField; bounds: Box | null } {
   const prims = primitives(character);
-  if (prims.length === 0) return { field: () => Infinity, bounds: null };
+  // Carving only takes away: the surface lies within the parts that add, and there is none without them.
+  const adding = prims.filter((prim) => !prim.carve);
+  if (adding.length === 0) return { field: () => Infinity, bounds: null };
   const field: ScalarField = (x, y, z) => {
-    let d = primitiveDistance(prims[0], x, y, z);
-    for (let i = 1; i < prims.length; i++) {
-      d = smoothMin(d, primitiveDistance(prims[i], x, y, z), prims[i].blend);
+    let d = Infinity;
+    for (let i = 0; i < prims.length; i++) {
+      const prim = prims[i];
+      const distance = primitiveDistance(prim, x, y, z);
+      d = prim.carve ? smoothMax(d, -distance, prim.blend) : smoothMin(d, distance, prim.blend);
     }
     return d;
   };
-  return { field, bounds: boundsOf(prims) };
+  return { field, bounds: boundsOf(adding) };
 }
 
 /**
@@ -47,7 +52,8 @@ export function partAt(character: Character, point: Vec3): string | null {
   let bestDistance = Infinity;
   for (const prim of primitives(character)) {
     for (const shape of shapesOf(prim)) {
-      const d = shapeDistance(shape, point[0], point[1], point[2]);
+      // Measured either side of the surface: a hollow lies inside the part it is carved out of.
+      const d = Math.abs(shapeDistance(shape, point[0], point[1], point[2]));
       if (d < bestDistance) {
         bestDistance = d;
         best = prim;
@@ -89,7 +95,15 @@ function primitives(character: Character): Primitive[] {
       // A part sitting on the mirror plane is its own copy.
       const copy = part.mirror && !onMirrorPlane(part.shape) ? mirrorShape(part.shape) : null;
       const copyBlend = copy ? limitCopyBlend(part.shape, part.blend) : 0;
-      return { partId: part.id, locked: part.locked, shape: part.shape, blend: part.blend, copy, copyBlend };
+      return {
+        partId: part.id,
+        locked: part.locked,
+        shape: part.shape,
+        blend: part.blend,
+        carve: part.carve,
+        copy,
+        copyBlend,
+      };
     });
 }
 

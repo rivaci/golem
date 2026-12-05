@@ -20,6 +20,8 @@ export interface Part {
   shape: Shape;
   /** Width of the band over which this part melts into the parts listed before it (0 = sharp crease). */
   blend: number;
+  /** Carved out of the parts listed before it, instead of added to them: its blend then rounds the rim. */
+  carve: boolean;
   /** Also adds a copy reflected across the X = 0 plane, for left/right symmetry. */
   mirror: boolean;
   /** Left out of the surface: neither shown nor exported. */
@@ -56,7 +58,7 @@ export function starterCharacter(): Character {
 }
 
 function part(id: string, name: string, shape: Shape, blend: number, mirror: boolean): Part {
-  return { id, name, shape, blend, mirror, hidden: false, locked: false };
+  return { id, name, shape, blend, carve: false, mirror, hidden: false, locked: false };
 }
 
 const NEW_SHAPES: Record<ShapeKind, Shape> = {
@@ -178,11 +180,12 @@ function parsePart(p: unknown, where: string, ids: Set<string>): Part {
   if (typeof p.name !== 'string') throw new Error(`${where} has no name.`);
   if (!isFiniteNumber(p.blend) || p.blend < 0) throw new Error(`${where}: blend must be a number ≥ 0.`);
   if (typeof p.mirror !== 'boolean') throw new Error(`${where}: mirror must be true or false.`);
-  // Files saved before parts could be hidden or locked have neither flag.
-  const { hidden = false, locked = false } = p;
+  // Files saved before parts could carve, or be hidden or locked, have none of these flags.
+  const { carve = false, hidden = false, locked = false } = p;
+  if (typeof carve !== 'boolean') throw new Error(`${where}: carve must be true or false.`);
   if (typeof hidden !== 'boolean') throw new Error(`${where}: hidden must be true or false.`);
   if (typeof locked !== 'boolean') throw new Error(`${where}: locked must be true or false.`);
-  return { ...part(p.id, p.name, parseShape(p.shape, where), p.blend, p.mirror), hidden, locked };
+  return { ...part(p.id, p.name, parseShape(p.shape, where), p.blend, p.mirror), carve, hidden, locked };
 }
 
 function parseShape(s: unknown, where: string): Shape {

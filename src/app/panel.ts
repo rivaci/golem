@@ -64,6 +64,7 @@ export class Panel {
     this.list.replaceChildren(
       ...character.parts.map((part) => {
         const tags = [
+          ...(part.carve ? [el('span', { className: 'flag' }, 'carves')] : []),
           ...(part.hidden ? [el('span', { className: 'flag' }, 'hidden')] : []),
           ...(part.locked ? [el('span', { className: 'flag' }, 'locked')] : []),
           ...(part.mirror ? [el('span', { className: 'tag', title: 'Mirrored left/right' }, '⇋')] : []),
@@ -119,6 +120,7 @@ export class Panel {
       ...this.sizeFields(part.shape.kind),
       this.sliderField('Blend', 0, 0.4, (p) => p.blend, (_, blend) => ({ blend })),
       this.orderField(),
+      this.checkboxField('Carve out of the parts above', (p) => p.carve, (carve) => ({ carve })),
       this.checkboxField('Mirror left/right', (p) => p.mirror, (mirror) => ({ mirror })),
       this.checkboxField('Hidden (left out of the mesh)', (p) => p.hidden, (hidden) => ({ hidden })),
       this.checkboxField('Locked in the 3D view', (p) => p.locked, (locked) => ({ locked })),

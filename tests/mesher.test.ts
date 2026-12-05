@@ -81,6 +81,21 @@ function taperedVolume(length: number, ra: number, rb: number): number {
   return frustum + cap(ra * (1 + sin), ra) + cap(rb * (1 - sin), rb);
 }
 
+/** The volume where two spheres of radius r1 and r2, whose centers are d apart, overlap. */
+function lensVolume(r1: number, r2: number, d: number): number {
+  return (Math.PI * (r1 + r2 - d) ** 2 * (d * d + 2 * d * (r1 + r2) - 3 * (r1 - r2) ** 2)) / (12 * d);
+}
+
+/** A character made of these parts, in this order, with no blend. */
+function withParts(...parts: { shape: Shape; carve?: boolean }[]) {
+  let c = createCharacter();
+  for (const { shape, carve = false } of parts) {
+    const added = addPart(c, shape.kind);
+    c = updatePart(added.character, added.id, { shape, carve, blend: 0 });
+  }
+  return c;
+}
+
 describe('meshCharacter', () => {
   it('returns an empty mesh for a character without parts', () => {
     const m = meshCharacter(createCharacter(), 48);
@@ -102,6 +117,30 @@ describe('meshCharacter', () => {
       expect(pieceCount(m)).toBe(1);
       expect(volume(m) / expected).toBeCloseTo(1, 1);
     }
+  });
+
+  it('carves a carving part out of the shape before it', () => {
+    const m = meshCharacter(
+      withParts(
+        { shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } },
+        { shape: { kind: 'sphere', center: [0.5, 0, 0], radius: 0.3 }, carve: true },
+      ),
+      64,
+    );
+    expect(pieceCount(m)).toBe(1);
+    // The ball, less the lens where the two spheres overlap.
+    expect(volume(m) / ((4 / 3) * Math.PI * 0.5 ** 3 - lensVolume(0.5, 0.3, 0.5))).toBeCloseTo(1, 1);
+  });
+
+  it('cuts a part in two with a carving part right across it', () => {
+    const m = meshCharacter(
+      withParts(
+        { shape: { kind: 'capsule', a: [-0.6, 0, 0], b: [0.6, 0, 0], radius: 0.2, radiusB: 0.2 } },
+        { shape: { kind: 'box', center: [0, 0, 0], size: [0.2, 1, 1], rounding: 0 }, carve: true },
+      ),
+      64,
+    );
+    expect(pieceCount(m)).toBe(2);
   });
 
   it('meshes the starter golem as a single closed piece', () => {

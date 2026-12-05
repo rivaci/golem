@@ -141,3 +141,12 @@ export function smoothMin(a: number, b: number, k: number): number {
   const h = Math.max(k - Math.abs(a - b), 0) / k;
   return m - h * h * k * 0.25;
 }
+
+/**
+ * Smooth maximum, the other side of smoothMin: never below max(a, b), nor more than k / 4 above
+ * it. smoothMax(d, -c, k) carves the shape at distance c out of the one at distance d, with a
+ * rounded rim k wide.
+ */
+export function smoothMax(a: number, b: number, k: number): number {
+  return -smoothMin(-a, -b, k);
+}
