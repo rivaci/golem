@@ -12,12 +12,25 @@ import { partAt } from '../core/field';
 import { FLY_SPEED, savedSpeed } from '../core/fly';
 import { exportGlb } from '../core/gltf';
 import { moveHandle } from '../core/handles';
+import {
+  bindingLabel,
+  defaultKeymap,
+  editActionFor,
+  parseKeymap,
+  serializeKeymap,
+  type Action,
+  type EditAction,
+  type Keymap,
+} from '../core/keymap';
 import { meshCharacter, type Mesh } from '../core/mesher';
+import { withShortcut } from './dom';
 import { Panel } from './panel';
+import { ShortcutsDialog } from './shortcuts';
 import { Viewport } from './viewport';
 
 const STORAGE_KEY = 'golem.character';
 const FLY_SPEED_KEY = 'golem.flySpeed';
+const SHORTCUTS_KEY = 'golem.shortcuts';
 /** Mesh detail while a slider or a handle is being dragged, so that the preview keeps up. */
 const DRAG_RESOLUTION = 40;
 
@@ -32,9 +45,10 @@ const addButton = $<HTMLButtonElement>('#add-button');
 const addMenu = $<HTMLElement>('#add-menu');
 const flySpeedInput = $<HTMLInputElement>('#fly-speed');
 const flySpeedOutput = $<HTMLOutputElement>('#fly-speed-value');
+const viewHint = $<HTMLElement>('#view-hint');
 
 const viewport = startViewport();
-const panel = new Panel($('#panel'), editor);
+const panel = new Panel($('#panel'), editor, (action) => shortcutOf(action));
 
 /** The 3D view, or null when the browser has no WebGL: the rest of the editor works without it. */
 function startViewport(): Viewport | null {
@@ -202,11 +216,20 @@ setFlySpeed(restoreFlySpeed());
 
 // ── Toolbar and keyboard ─────────────────────────────────────────────────────────────────
 
-const actions: Record<string, () => void> = {
-  duplicate: () => editor.duplicateSelected(),
-  delete: () => editor.removeSelected(),
+/** What each editing shortcut does; the toolbar buttons of the same names do the same. */
+const editActions: Record<EditAction, () => void> = {
   undo: () => editor.undo(),
   redo: () => editor.redo(),
+  duplicate: () => editor.duplicateSelected(),
+  moveUp: () => editor.moveSelected(-1),
+  moveDown: () => editor.moveSelected(1),
+  delete: () => editor.removeSelected(),
+  deselect: () => editor.select(null),
+};
+
+const actions: Record<string, () => void> = {
+  ...editActions,
+  shortcuts: () => shortcutsDialog.open(),
   new: () => editor.apply(createCharacter()),
   open: () => fileInput.click(),
   save: () => {
@@ -249,22 +272,91 @@ for (const item of addMenu.querySelectorAll<HTMLButtonElement>('button[data-kind
 resolutionSelect.addEventListener('change', scheduleRemesh);
 
 window.addEventListener('keydown', (event) => {
-  // While the menu is open, Escape closes it rather than deselecting.
-  if (addMenu.matches(':popover-open')) return;
+  // While the menu or the shortcuts are open, keys are theirs: Escape closes them rather than deselecting.
+  if (addMenu.matches(':popover-open') || shortcutsDialog.element.open) return;
   const target = event.target as HTMLElement;
   if (target.closest('input, select, textarea')) return;
-  const ctrl = event.ctrlKey || event.metaKey;
-  const key = event.key.toLowerCase();
-  if (ctrl && key === 'z' && !event.shiftKey) editor.undo();
-  else if (ctrl && (key === 'y' || (key === 'z' && event.shiftKey))) editor.redo();
-  else if (ctrl && key === 'd') editor.duplicateSelected();
-  else if (event.altKey && event.key === 'ArrowUp') editor.moveSelected(-1);
-  else if (event.altKey && event.key === 'ArrowDown') editor.moveSelected(1);
-  else if (!ctrl && (event.key === 'Delete' || event.key === 'Backspace')) editor.removeSelected();
-  else if (event.key === 'Escape') editor.select(null);
-  else return;
+  const action = editActionFor(keymap, event);
+  if (!action) return;
+  editActions[action]();
   event.preventDefault();
 });
+
+// ── Shortcuts ────────────────────────────────────────────────────────────────────────────
+
+/** The tooltips of the toolbar buttons that have a shortcut, which is added to them. */
+const BUTTON_TITLES: Partial<Record<EditAction, string>> = {
+  undo: 'Undo',
+  redo: 'Redo',
+  duplicate: 'Duplicate the selected part',
+  delete: 'Delete the selected part',
+};
+
+let keymap = restoreKeymap();
+/** The character each key types, by KeyboardEvent.code, when the browser tells it. */
+let layout: ReadonlyMap<string, string> | undefined;
+
+const shortcutsDialog = new ShortcutsDialog($<HTMLDialogElement>('#shortcuts'), {
+  get keymap() {
+    return keymap;
+  },
+  changeKeymap: setKeymap,
+  label: (binding) => bindingLabel(binding, layout),
+});
+
+function restoreKeymap(): Keymap {
+  try {
+    return parseKeymap(localStorage.getItem(SHORTCUTS_KEY));
+  } catch {
+    return defaultKeymap();
+  }
+}
+
+/** Uses new shortcuts, and keeps them for the next visit. */
+function setKeymap(next: Keymap): void {
+  keymap = next;
+  try {
+    localStorage.setItem(SHORTCUTS_KEY, serializeKeymap(next));
+  } catch {
+    // Storage can be full or disabled; the shortcuts then last until the page is closed.
+  }
+  showShortcuts();
+}
+
+/** How the first key of an action reads: an empty string when the action has none. */
+function shortcutOf(action: Action): string {
+  const first = keymap[action][0];
+  return first ? bindingLabel(first, layout) : '';
+}
+
+/** Hands the shortcuts to the 3D view, and shows them in the tooltips and in the hint over the view. */
+function showShortcuts(): void {
+  if (viewport) viewport.keymap = keymap;
+  for (const [action, title] of Object.entries(BUTTON_TITLES)) {
+    buttons.get(action)!.title = withShortcut(title, shortcutOf(action as EditAction));
+  }
+  const flyKeys = (['flyForward', 'flyLeft', 'flyBack', 'flyRight'] as const).map(shortcutOf).filter(Boolean).join(' ');
+  viewHint.textContent = [
+    'Drag to orbit',
+    'Middle-drag to pan',
+    'Scroll to zoom',
+    flyKeys ? `Hold the right button and press ${flyKeys} to fly` : 'Hold the right button to fly',
+    'Click a part to select it',
+  ].join(' · ');
+  panel.render();
+}
+
+showShortcuts();
+// Chrome and Edge tell which character each key types, so that flying keys read as they are marked.
+(navigator as Navigator & { keyboard?: { getLayoutMap(): Promise<ReadonlyMap<string, string>> } }).keyboard
+  ?.getLayoutMap()
+  .then((map) => {
+    layout = map;
+    showShortcuts();
+  })
+  .catch(() => {
+    // Without it, flying keys read as on a QWERTY keyboard.
+  });
 
 // ── Wiring ───────────────────────────────────────────────────────────────────────────────
 

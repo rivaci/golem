@@ -335,6 +335,96 @@ output {
   color: var(--muted);
 }
 
+/* Shortcuts dialog */
+
+.shortcuts {
+  width: min(500px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  padding: 18px 20px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.18);
+}
+
+.shortcuts::backdrop {
+  background: rgb(42 38 34 / 0.25);
+}
+
+.shortcuts h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.shortcuts h3 {
+  margin: 18px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+}
+
+.shortcut .keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcut .how {
+  color: var(--muted);
+}
+
+.shortcuts kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px 1px 8px;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.shortcuts .remove,
+.shortcuts .add {
+  padding: 0 6px;
+  line-height: 20px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.shortcuts .add.waiting {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.shortcuts .notice {
+  min-height: 1.5em;
+  margin: 14px 0 0;
+  color: var(--accent-dark);
+}
+
+.shortcuts .actions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
 /* Status bar */
 
 #status {

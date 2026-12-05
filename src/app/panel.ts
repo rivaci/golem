@@ -1,7 +1,9 @@
 import type { Part, PartPatch, Shape } from '../core/character';
 import type { Editor } from '../core/editor';
 import { handlesOf, moveHandle } from '../core/handles';
+import type { EditAction } from '../core/keymap';
 import type { Axis, Vec3 } from '../core/vec3';
+import { el, withShortcut } from './dom';
 
 /** Keeps one input in step with the selected part. */
 interface Binding {
@@ -30,6 +32,8 @@ const AXES: [Axis, string][] = [
 /** The side panel: the character's name, its list of parts, and the properties of the selected part. */
 export class Panel {
   private readonly editor: Editor;
+  /** The first key of an action, to show in tooltips: an empty string when it has none. */
+  private readonly shortcutOf: (action: EditAction) => string;
   private readonly nameInput: HTMLInputElement;
   private readonly list: HTMLUListElement;
   private readonly properties: HTMLElement;
@@ -39,8 +43,9 @@ export class Panel {
   /** The part (and kind) the property form was built for: undefined until the first render. */
   private builtFor: string | null | undefined;
 
-  constructor(root: HTMLElement, editor: Editor) {
+  constructor(root: HTMLElement, editor: Editor, shortcutOf: (action: EditAction) => string) {
     this.editor = editor;
+    this.shortcutOf = shortcutOf;
     this.nameInput = el('input', { type: 'text', id: 'character-name', spellcheck: false });
     this.nameInput.addEventListener('change', () => {
       const name = this.nameInput.value.trim() || 'Untitled';
@@ -99,6 +104,9 @@ export class Panel {
         const index = character.parts.indexOf(selectedPart);
         this.moveButtons.up.disabled = index === 0;
         this.moveButtons.down.disabled = index === character.parts.length - 1;
+        // The shortcuts can change at any time (see shortcuts.ts).
+        this.moveButtons.up.title = withShortcut('Move up the list', this.shortcutOf('moveUp'));
+        this.moveButtons.down.title = withShortcut('Move down the list', this.shortcutOf('moveDown'));
       }
     }
   }
@@ -197,8 +205,8 @@ export class Panel {
 
   /** A part melts into the parts listed before it, so its place in the list matters. */
   private orderField(): HTMLElement {
-    const up = el('button', { type: 'button', title: 'Move up the list (Alt+↑)' }, 'Move up');
-    const down = el('button', { type: 'button', title: 'Move down the list (Alt+↓)' }, 'Move down');
+    const up = el('button', { type: 'button' }, 'Move up');
+    const down = el('button', { type: 'button' }, 'Move down');
     up.addEventListener('click', () => this.editor.moveSelected(-1));
     down.addEventListener('click', () => this.editor.moveSelected(1));
     this.moveButtons = { up, down };
@@ -274,14 +282,4 @@ function withComponent(v: Vec3, i: number, n: number): Vec3 {
 
 function format(n: number): string {
   return String(Math.round(n * 1000) / 1000);
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  props: Partial<HTMLElementTagNameMap[K]> = {},
-  ...children: (Node | string)[]
-): HTMLElementTagNameMap[K] {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
 }

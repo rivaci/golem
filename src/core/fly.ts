@@ -1,18 +1,17 @@
+import type { FlyAction } from './keymap';
 import type { Vec3 } from './vec3';
 
 // Flying through the 3D view, as in a game engine's editor: while the right mouse button is held,
-// the mouse turns the view and keys move the camera. Keys are named by where they sit on the
-// keyboard (KeyboardEvent.code), not by their letter, so that W, A, S, D on a QWERTY keyboard
-// are Z, Q, S, D on an AZERTY one.
+// the mouse turns the view and keys move the camera (which keys is up to the keymap).
 
-/** How each key moves the camera, in the camera's frame: x to the right, y up, z forward. */
-export const FLY_KEYS: Readonly<Record<string, Vec3>> = {
-  KeyW: [0, 0, 1], // Z on an AZERTY keyboard
-  KeyS: [0, 0, -1],
-  KeyA: [-1, 0, 0], // Q on AZERTY
-  KeyD: [1, 0, 0],
-  KeyQ: [0, -1, 0], // A on AZERTY
-  KeyE: [0, 1, 0],
+/** How each move goes, in the camera's frame: x to the right, y up, z forward. */
+export const FLY_MOVES: Readonly<Record<FlyAction, Vec3>> = {
+  flyForward: [0, 0, 1],
+  flyBack: [0, 0, -1],
+  flyLeft: [-1, 0, 0],
+  flyRight: [1, 0, 0],
+  flyDown: [0, -1, 0],
+  flyUp: [0, 1, 0],
 };
 
 /** Flying speeds, in units per second: the starter character is about 1.9 units tall. */
@@ -26,15 +25,15 @@ const SPEED_STEP = 1.25;
 const PITCH_LIMIT = Math.PI / 2 - 0.01;
 
 /**
- * Which way the held keys move the camera: a unit vector, or zero when they cancel out. The view
+ * Which way the held moves take the camera: a unit vector, or zero when they cancel out. The view
  * looks down -Z when `yaw` and `pitch` are 0; `yaw` turns it left around Y, `pitch` tilts it up.
  * Forward follows the view; right stays level, and up follows the world.
  */
-export function flyDirection(keys: ReadonlySet<string>, yaw: number, pitch: number): Vec3 {
+export function flyDirection(moves: Iterable<FlyAction>, yaw: number, pitch: number): Vec3 {
   let [x, y, z] = [0, 0, 0];
-  for (const key of keys) {
-    const move = Object.hasOwn(FLY_KEYS, key) ? FLY_KEYS[key] : null;
-    if (!move) continue;
+  // Two keys held for the same move count once.
+  for (const action of new Set(moves)) {
+    const move = FLY_MOVES[action];
     x += move[0];
     y += move[1];
     z += move[2];

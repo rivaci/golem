@@ -16,11 +16,11 @@
         <button data-kind="box">Box</button>
         <button data-kind="torus">Torus</button>
       </div>
-      <button data-action="duplicate" title="Duplicate the selected part (Ctrl+D)">Duplicate</button>
-      <button data-action="delete" title="Delete the selected part (Delete)">Delete</button>
+      <button data-action="duplicate" title="Duplicate the selected part">Duplicate</button>
+      <button data-action="delete" title="Delete the selected part">Delete</button>
       <span class="separator"></span>
-      <button data-action="undo" title="Undo (Ctrl+Z)">Undo</button>
-      <button data-action="redo" title="Redo (Ctrl+Y)">Redo</button>
+      <button data-action="undo" title="Undo">Undo</button>
+      <button data-action="redo" title="Redo">Redo</button>
       <span class="separator"></span>
       <label class="detail">
         Detail
@@ -36,6 +36,8 @@
         <input type="range" id="fly-speed" step="any" />
         <output id="fly-speed-value"></output>
       </label>
+      <span class="separator"></span>
+      <button data-action="shortcuts" title="Every shortcut, and a way to change them">Shortcuts</button>
       <span class="grow"></span>
       <button data-action="new" title="Start from an empty character">New</button>
       <button data-action="open" title="Open a .golem.json file">Open…</button>
@@ -51,13 +53,14 @@
           This browser can't show the 3D view: WebGL is turned off or not supported.<br />
           You can still edit the parts, save them and export the mesh.
         </p>
-        <p class="overlay corner">
+        <p id="view-hint" class="overlay corner">
           Drag to orbit · Middle-drag to pan · Scroll to zoom · Hold the right button and press WASD (ZQSD) to fly ·
           Click a part to select it
         </p>
       </div>
     </main>
     <footer id="status" role="status"></footer>
+    <dialog id="shortcuts" class="shortcuts"></dialog>
     <script type="module" src="/src/app/main.ts"></script>
   </body>
 </html>

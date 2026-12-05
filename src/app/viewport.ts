@@ -3,8 +3,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Part } from '../core/character';
-import { changeSpeed, FLY_KEYS, FLY_SPEED, flyDirection, turn } from '../core/fly';
+import { changeSpeed, FLY_SPEED, flyDirection, turn } from '../core/fly';
 import { handlesOf, type HandleKey } from '../core/handles';
+import { defaultKeymap, flyActionFor, type FlyAction, type Keymap } from '../core/keymap';
 import type { Mesh } from '../core/mesher';
 import type { Vec3 } from '../core/vec3';
 
@@ -23,8 +24,8 @@ export interface ViewportEvents {
 interface Flight {
   yaw: number;
   pitch: number;
-  /** The movement keys held down, by KeyboardEvent.code. */
-  keys: Set<string>;
+  /** The flying keys held down, by KeyboardEvent.code, and the move each one makes. */
+  keys: Map<string, FlyAction>;
   /** How far the orbit's center was from the camera when the flight began. */
   distance: number;
   lastFrame: number;
@@ -83,6 +84,8 @@ export class Viewport {
   private flight: Flight | null = null;
   /** How fast the camera flies, in units per second: the wheel changes it during a flight. */
   flySpeed = FLY_SPEED.start;
+  /** The keys, of which the flying ones move the camera. */
+  keymap: Keymap = defaultKeymap();
 
   constructor(container: HTMLElement, events: ViewportEvents) {
     this.container = container;
@@ -164,15 +167,16 @@ export class Viewport {
     );
     // The right button flies: it never opens the browser's menu.
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    // While flying, the movement keys only move: they neither type into the panel nor trigger
+    // While flying, the flying keys only move: they neither type into the panel nor trigger
     // shortcuts. With Ctrl, Alt or Cmd, they are shortcuts again (Ctrl+D still duplicates).
     window.addEventListener(
       'keydown',
       (e) => {
-        if (!this.flight || e.ctrlKey || e.metaKey || e.altKey || !Object.hasOwn(FLY_KEYS, e.code)) return;
+        const move = this.flight && flyActionFor(this.keymap, e);
+        if (!this.flight || !move) return;
         e.preventDefault();
         e.stopPropagation();
-        this.flight.keys.add(e.code);
+        this.flight.keys.set(e.code, move);
       },
       true,
     );
@@ -259,15 +263,15 @@ export class Viewport {
   }
 
   /**
-   * The right button is down: until it is let go, the mouse turns the view and the movement keys
-   * (see FLY_KEYS) move the camera, at a speed the wheel sets.
+   * The right button is down: until it is let go, the mouse turns the view and the flying keys
+   * (see keymap.ts) move the camera, at a speed the wheel sets.
    */
   private startFlight(event: PointerEvent): void {
     const angles = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
     const flight: Flight = {
       yaw: angles.y,
       pitch: angles.x,
-      keys: new Set(),
+      keys: new Map(),
       distance: this.camera.position.distanceTo(this.orbit.target),
       lastFrame: performance.now(),
     };
@@ -283,7 +287,7 @@ export class Viewport {
     // A slow frame never makes the camera jump far.
     const seconds = Math.min(Math.max(now - flight.lastFrame, 0) / 1000, 0.1);
     flight.lastFrame = now;
-    const direction = new THREE.Vector3(...flyDirection(flight.keys, flight.yaw, flight.pitch));
+    const direction = new THREE.Vector3(...flyDirection(flight.keys.values(), flight.yaw, flight.pitch));
     this.camera.position.addScaledVector(direction, this.flySpeed * seconds);
     this.renderer.render(this.scene, this.camera);
     requestAnimationFrame((next) => this.fly(flight, next));

@@ -61,7 +61,7 @@ leaves older files as they are. Changing what an existing field means needs
 ## 5. Editor
 
 - [x] `M` Fly through the 3D view: hold the right button and move with WASD (ZQSD on AZERTY), as in a game engine's editor
-- [ ] `M` A panel with every shortcut, where each one can be changed (kept in the browser)
+- [x] `M` A panel with every shortcut, where each one can be changed (kept in the browser)
 - [ ] `M` Rotate and scale capsules with the gizmo
 - [ ] `M` Select several parts, copy and paste them
 - [ ] `M` Edit in symmetry: dragging one side moves the other
