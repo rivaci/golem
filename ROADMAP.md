@@ -78,6 +78,9 @@ leaves older files as they are. Changing what an existing field means needs
 - [ ] `S` Export a PNG preview
 - [ ] `M` Export to OBJ and STL (for 3D printing)
 - [ ] `M` Migrate older file versions as the format evolves
+- [ ] `S` Reopen a `.glb` exported by Golem with its parts, ready to edit: the export keeps the character in the file, in glTF's room for free data (`extras`)
+- [ ] `M` Open any glTF file from the computer as a reference in the 3D view, with its materials, textures and animations, to model over it or compare sizes. It is neither edited nor exported
+- [ ] `L` Turn an imported mesh into a distance field, so that parts melt into it or carve it (needs the item above)
 
 ## 7. Quality
 
