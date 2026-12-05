@@ -27,6 +27,7 @@ const MOUSE: [string, string][] = [
   ['Pan', 'Middle-drag, or Shift + drag'],
   ['Zoom', 'Scroll'],
   ['Fly', 'Hold the right button'],
+  ['Slide up, down or sideways', 'Hold both buttons'],
   ['Fly faster or slower', 'Scroll while flying'],
   ['Select a part', 'Click it'],
 ];

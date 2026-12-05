@@ -33,7 +33,7 @@ npm run build   # type-check, then build into dist/
 
 Shortcuts: `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+D` duplicate the selected part, `Alt+↑` / `Alt+↓` move it up or down the list, `Delete` or `Backspace` remove it, `Esc` deselect.
 
-In the 3D view, drag to orbit, middle-drag (or Shift-drag) to pan and scroll to zoom. Hold the right button to fly: the mouse looks around, `W` `A` `S` `D` move forward, left, back and right, `Q` and `E` down and up, and the wheel sets the speed (so does the *Fly speed* slider in the toolbar, and the browser keeps it for the next visit). Flying keys are read by where they sit on the keyboard: on an AZERTY keyboard, they are `Z` `Q` `S` `D`, then `A` and `E`. The other shortcuts follow the letters marked on the keys.
+In the 3D view, drag to orbit, middle-drag (or Shift-drag) to pan and scroll to zoom. Hold the right button to fly: the mouse looks around, `W` `A` `S` `D` move forward, left, back and right, `Q` and `E` down and up, and the wheel sets the speed (so does the *Fly speed* slider in the toolbar, and the browser keeps it for the next visit). Hold the left button as well, before or after the right one, and the mouse slides the camera up, down and sideways without turning the view, further the faster the flight. Flying keys are read by where they sit on the keyboard: on an AZERTY keyboard, they are `Z` `Q` `S` `D`, then `A` and `E`. The other shortcuts follow the letters marked on the keys.
 
 These are the defaults. The **Shortcuts** button lists every shortcut, with the mouse controls, and lets you give an action more keys or take some away. A key does one thing only: giving it to an action takes it from any other. The browser keeps your shortcuts for the next visit.
 

@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Part } from '../core/character';
-import { changeSpeed, FLY_SPEED, flyDirection, turn } from '../core/fly';
+import { changeSpeed, FLY_SPEED, flyDirection, slide, turn } from '../core/fly';
 import { handlesOf, type HandleKey } from '../core/handles';
 import { defaultKeymap, flyActionFor, type FlyAction, type Keymap } from '../core/keymap';
 import type { Mesh } from '../core/mesher';
@@ -144,11 +144,19 @@ export class Viewport {
       this.pressedAt = e.button === 0 && this.gizmo.axis === null ? { x: e.clientX, y: e.clientY } : null;
     });
     canvas.addEventListener('pointermove', (e) => {
+      // A button pressed while another one is held is no pointerdown: the right one, pressed while
+      // the left one orbits, flies too. Not while the gizmo moves a handle.
+      if (e.button === 2 && e.buttons & 2 && !this.flight && !this.dragging) this.startFlight(e);
       const flight = this.flight;
       if (!flight) return;
       // The right button can be let go while another one is still held: that is no pointerup.
       if (!(e.buttons & 2)) {
-        this.endFlight();
+        this.endFlight(e.buttons);
+        return;
+      }
+      if (e.buttons & 1) {
+        // Both buttons held: the camera slides, and the view does not turn.
+        this.camera.position.add(new THREE.Vector3(...slide(flight.yaw, e.movementX, e.movementY, this.flySpeed)));
         return;
       }
       Object.assign(flight, turn(flight.yaw, flight.pitch, e.movementX, e.movementY));
@@ -184,6 +192,8 @@ export class Viewport {
     window.addEventListener('blur', () => this.endFlight());
     canvas.addEventListener('pointerup', (e) => {
       if (e.button === 2) this.endFlight();
+      // Every button is up: the orbit is back, if a flight kept it waiting (see endFlight).
+      if (!this.flight && !this.dragging) this.orbit.enabled = true;
       const start = this.pressedAt;
       this.pressedAt = null;
       if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) <= CLICK_TOLERANCE) this.click(e);
@@ -263,8 +273,9 @@ export class Viewport {
   }
 
   /**
-   * The right button is down: until it is let go, the mouse turns the view and the flying keys
-   * (see keymap.ts) move the camera, at a speed the wheel sets.
+   * The right button is down: until it is let go, the mouse turns the view (or slides the camera,
+   * while the left button is down too) and the flying keys (see keymap.ts) move the camera, at a
+   * speed the wheel sets.
    */
   private startFlight(event: PointerEvent): void {
     const angles = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
@@ -277,6 +288,7 @@ export class Viewport {
     };
     this.flight = flight;
     this.orbit.enabled = false;
+    this.pressedAt = null; // a left button pressed before is no click any more
     this.renderer.domElement.setPointerCapture(event.pointerId);
     requestAnimationFrame((now) => this.fly(flight, now));
   }
@@ -293,15 +305,19 @@ export class Viewport {
     requestAnimationFrame((next) => this.fly(flight, next));
   }
 
-  /** The right button is up: the orbit carries on around a point straight ahead of the camera. */
-  private endFlight(): void {
+  /**
+   * The right button is up: the orbit carries on around a point straight ahead of the camera, once
+   * no button is held (`buttons`, as a pointer event gives them). A left button pressed before the
+   * flight would otherwise make the orbit jump from where it was pressed.
+   */
+  private endFlight(buttons = 0): void {
     const flight = this.flight;
     if (!flight) return;
     this.flight = null;
     // As far ahead as the orbit's center was before the flight, so that zooming feels the same.
     const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
     this.orbit.target.copy(this.camera.position).addScaledVector(ahead, flight.distance);
-    this.orbit.enabled = !this.dragging;
+    this.orbit.enabled = !this.dragging && buttons === 0;
     this.orbit.update();
     this.requestRender();
   }

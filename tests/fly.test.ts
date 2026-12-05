@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { changeSpeed, FLY_SPEED, flyDirection, savedSpeed, turn } from '../src/core/fly';
+import { changeSpeed, FLY_SPEED, flyDirection, savedSpeed, slide, turn } from '../src/core/fly';
 import type { FlyAction } from '../src/core/keymap';
 import type { Vec3 } from '../src/core/vec3';
 
@@ -66,6 +66,37 @@ describe('turn', () => {
   it('stops short of looking straight up or down', () => {
     expect(turn(0, 0, 0, -100000).pitch).toBeLessThan(Math.PI / 2);
     expect(turn(0, 0, 0, 100000).pitch).toBeGreaterThan(-Math.PI / 2);
+  });
+});
+
+describe('slide', () => {
+  const unit = (v: Vec3): Vec3 => {
+    const length = Math.hypot(v[0], v[1], v[2]);
+    return [v[0] / length, v[1] / length, v[2] / length];
+  };
+
+  it('follows the mouse: right and up as it moves right and up', () => {
+    const [x, y, z] = slide(0, 10, -10, 1);
+    expect(x).toBeGreaterThan(0);
+    expect(y).toBeGreaterThan(0);
+    expect(z).toBeCloseTo(0);
+  });
+
+  it('stays still while the mouse does', () => {
+    expectVector(slide(0.7, 0, 0, 3), [0, 0, 0]);
+  });
+
+  it('goes sideways and up as the flying keys do, whichever way the view looks', () => {
+    for (const [yaw, pitch] of [[0, 0], [Math.PI / 2, 0.5], [-2.1, -0.8]]) {
+      expectVector(unit(slide(yaw, 10, 0, 1)), flyDirection(moves('flyRight'), yaw, pitch));
+      expectVector(unit(slide(yaw, 0, -10, 1)), flyDirection(moves('flyUp'), yaw, pitch));
+    }
+  });
+
+  it('goes further the faster the flight', () => {
+    const slow = slide(0.3, 5, 7, 1);
+    const fast = slide(0.3, 5, 7, 2);
+    expectVector(fast, [slow[0] * 2, slow[1] * 2, slow[2] * 2]);
   });
 });
 

@@ -2,7 +2,8 @@ import type { FlyAction } from './keymap';
 import type { Vec3 } from './vec3';
 
 // Flying through the 3D view, as in a game engine's editor: while the right mouse button is held,
-// the mouse turns the view and keys move the camera (which keys is up to the keymap).
+// the mouse turns the view and keys move the camera (which keys is up to the keymap). With the left
+// button held too, the mouse slides the camera instead.
 
 /** How each move goes, in the camera's frame: x to the right, y up, z forward. */
 export const FLY_MOVES: Readonly<Record<FlyAction, Vec3>> = {
@@ -19,6 +20,8 @@ export const FLY_SPEED = { start: 1, min: 0.1, max: 10 };
 
 /** How far the view turns for each pixel the mouse moves, in radians. */
 const TURN_PER_PIXEL = 0.004;
+/** How far the camera slides for each pixel the mouse moves, at a speed of 1 unit per second. */
+const SLIDE_PER_PIXEL = 0.003;
 /** How much faster each notch of the wheel makes the flight. */
 const SPEED_STEP = 1.25;
 /** The view stops this short of straight up or down, where turning left or right would spin it round. */
@@ -50,6 +53,16 @@ export function flyDirection(moves: Iterable<FlyAction>, yaw: number, pitch: num
 export function turn(yaw: number, pitch: number, dx: number, dy: number): { yaw: number; pitch: number } {
   const tilted = pitch - dy * TURN_PER_PIXEL;
   return { yaw: yaw - dx * TURN_PER_PIXEL, pitch: Math.min(Math.max(tilted, -PITCH_LIMIT), PITCH_LIMIT) };
+}
+
+/**
+ * How far the camera moves when the mouse moves `dx`, `dy` pixels with both buttons held: it follows
+ * the mouse without turning, sideways (level, as the flying keys go) and up or down along the world,
+ * further the faster the flight.
+ */
+export function slide(yaw: number, dx: number, dy: number, speed: number): Vec3 {
+  const side = dx * speed * SLIDE_PER_PIXEL;
+  return [Math.cos(yaw) * side, -dy * speed * SLIDE_PER_PIXEL, -Math.sin(yaw) * side];
 }
 
 /** The flying speed after a turn of the wheel: forward (`deltaY` < 0) speeds up, back slows down. */
