@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addPart,
   createCharacter,
+  DEFAULT_COLOR,
   duplicatePart,
   movePart,
   parseCharacter,
@@ -171,6 +172,8 @@ describe('character files', () => {
     ['a hidden flag that is not true or false', (d) => ((d.parts[0].hidden = 'yes'), d), /hidden must be true or false/],
     ['a locked flag that is not true or false', (d) => ((d.parts[0].locked = 1), d), /locked must be true or false/],
     ['a carve flag that is not true or false', (d) => ((d.parts[0].carve = 'no'), d), /carve must be true or false/],
+    ['a color that is not #rrggbb', (d) => ((d.parts[0].color = 'red'), d), /color must be written #rrggbb/],
+    ['a color with three digits', (d) => ((d.parts[0].color = '#f80'), d), /color must be written #rrggbb/],
   ];
   for (const [what, corrupt, message] of cases) {
     it(`rejects ${what}`, () => {
@@ -204,6 +207,30 @@ describe('character files', () => {
   it('reads files saved before parts could carve, with parts that add', () => {
     const old = JSON.parse(serializeCharacter(starterCharacter()));
     for (const part of old.parts) delete part.carve;
+    expect(parseCharacter(JSON.stringify(old))).toEqual(starterCharacter());
+  });
+
+  it('gives new parts the clay color, which copies keep', () => {
+    const { character, id } = addPart(createCharacter(), 'sphere');
+    expect(character.parts[0].color).toBe(DEFAULT_COLOR);
+    const red = updatePart(character, id, { color: '#ff0000' });
+    expect(duplicatePart(red, id).character.parts[1].color).toBe('#ff0000');
+  });
+
+  it('keeps the color of each part', () => {
+    const c = updatePart(starterCharacter(), 'part-2', { color: '#3a7bd5' });
+    expect(parseCharacter(serializeCharacter(c))).toEqual(c);
+  });
+
+  it('reads colors written in capitals, and writes them in small letters', () => {
+    const data = JSON.parse(serializeCharacter(starterCharacter()));
+    data.parts[0].color = '#3A7BD5';
+    expect(parseCharacter(JSON.stringify(data)).parts[0].color).toBe('#3a7bd5');
+  });
+
+  it('reads files saved before parts had a color, in clay', () => {
+    const old = JSON.parse(serializeCharacter(starterCharacter()));
+    for (const part of old.parts) delete part.color;
     expect(parseCharacter(JSON.stringify(old))).toEqual(starterCharacter());
   });
 

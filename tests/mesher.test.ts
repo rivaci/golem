@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { addPart, createCharacter, starterCharacter, updatePart, type Shape } from '../src/core/character';
+import { addPart, createCharacter, DEFAULT_COLOR, starterCharacter, updatePart, type Shape } from '../src/core/character';
 import type { Box, ScalarField } from '../src/core/field';
-import { meshCharacter, polygonize } from '../src/core/mesher';
+import { colorMesh, meshCharacter, polygonize, sameSurface, type Mesh } from '../src/core/mesher';
+import type { Vec3 } from '../src/core/vec3';
 import { sdCapsule, sdSphere } from '../src/core/sdf';
 import { isClosed, isManifold, pieceCount, triangleCount, volume } from './helpers';
 
@@ -98,14 +99,19 @@ function lensVolume(r1: number, r2: number, d: number): number {
   return (Math.PI * (r1 + r2 - d) ** 2 * (d * d + 2 * d * (r1 + r2) - 3 * (r1 - r2) ** 2)) / (12 * d);
 }
 
-/** A character made of these parts, in this order, with no blend. */
-function withParts(...parts: { shape: Shape; carve?: boolean }[]) {
+/** A character made of these parts, in this order, with no blend unless given one. */
+function withParts(...parts: { shape: Shape; carve?: boolean; blend?: number; color?: string }[]) {
   let c = createCharacter();
-  for (const { shape, carve = false } of parts) {
+  for (const { shape, carve = false, blend = 0, color = DEFAULT_COLOR } of parts) {
     const added = addPart(c, shape.kind);
-    c = updatePart(added.character, added.id, { shape, carve, blend: 0 });
+    c = updatePart(added.character, added.id, { shape, carve, blend, color });
   }
   return c;
+}
+
+/** The color of each vertex, as [r, g, b]. */
+function vertexColors(m: Mesh): Vec3[] {
+  return Array.from({ length: m.colors.length / 3 }, (_, v) => [m.colors[3 * v], m.colors[3 * v + 1], m.colors[3 * v + 2]]);
 }
 
 describe('meshCharacter', () => {
@@ -176,5 +182,86 @@ describe('meshCharacter', () => {
     expect(Math.max(...m.indices)).toBeLessThan(vertexCount);
     expect(pieceCount(m)).toBe(1);
     expect(volume(m)).toBeGreaterThan(0);
+  });
+});
+
+describe('vertex colors', () => {
+  const red = '#ff0000';
+  const blue = '#0000ff';
+
+  it('gives each vertex the color of the part that makes the surface there', () => {
+    const m = meshCharacter(
+      withParts(
+        { shape: { kind: 'sphere', center: [-0.5, 0, 0], radius: 0.3 }, color: red },
+        { shape: { kind: 'sphere', center: [0.5, 0, 0], radius: 0.3 }, color: blue },
+      ),
+      48,
+    );
+    expect(m.colors.length).toBe(m.positions.length);
+    vertexColors(m).forEach((color, v) => {
+      const expected = m.positions[3 * v] < 0 ? [1, 0, 0] : [0, 0, 1];
+      for (let i = 0; i < 3; i++) expect(color[i]).toBeCloseTo(expected[i], 5);
+    });
+  });
+
+  it('fades one color into the other across a blend', () => {
+    const m = meshCharacter(
+      withParts(
+        { shape: { kind: 'sphere', center: [-0.2, 0, 0], radius: 0.3 }, color: red },
+        { shape: { kind: 'sphere', center: [0.2, 0, 0], radius: 0.3 }, color: blue, blend: 0.2 },
+      ),
+      64,
+    );
+    const colors = vertexColors(m);
+    // Red and blue in shares that add up to all of it.
+    for (const [r, g, b] of colors) {
+      expect(g).toBeCloseTo(0, 5);
+      expect(r + b).toBeCloseTo(1, 5);
+    }
+    expect(colors.some(([r]) => r > 0.2 && r < 0.8)).toBe(true);
+  });
+
+  it('gives a hollow the color of the part that carves it', () => {
+    const m = meshCharacter(
+      withParts(
+        { shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } },
+        { shape: { kind: 'sphere', center: [0.5, 0, 0], radius: 0.3 }, carve: true, color: red },
+      ),
+      64,
+    );
+    const colors = vertexColors(m);
+    let inHollow = 0;
+    colors.forEach(([r, g, b], v) => {
+      // Well inside the ball, the surface can only be the hollow's.
+      if (Math.hypot(m.positions[3 * v], m.positions[3 * v + 1], m.positions[3 * v + 2]) > 0.45) return;
+      inHollow++;
+      expect([r, g, b]).toEqual([1, 0, 0]);
+    });
+    expect(inHollow).toBeGreaterThan(50);
+  });
+});
+
+describe('colorMesh', () => {
+  it('colors a surface again without changing it', () => {
+    const golem = starterCharacter();
+    const m = meshCharacter(golem, 40);
+    const recolored = colorMesh(updatePart(golem, 'part-2', { color: '#3a7bd5' }), m);
+    expect(recolored.positions).toBe(m.positions);
+    expect(recolored.indices).toBe(m.indices);
+    expect(recolored.colors).not.toEqual(m.colors);
+  });
+});
+
+describe('sameSurface', () => {
+  const golem = starterCharacter();
+
+  it('tells when only colors changed', () => {
+    expect(sameSurface(golem, updatePart(golem, 'part-2', { color: '#3a7bd5' }))).toBe(true);
+  });
+
+  it('tells when the surface changed', () => {
+    expect(sameSurface(golem, updatePart(golem, 'part-2', { blend: 0.3 }))).toBe(false);
+    expect(sameSurface(golem, updatePart(golem, 'part-2', { hidden: true }))).toBe(false);
+    expect(sameSurface(golem, addPart(golem, 'sphere').character)).toBe(false);
   });
 });

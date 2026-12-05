@@ -22,7 +22,7 @@ import {
   type EditAction,
   type Keymap,
 } from '../core/keymap';
-import { meshCharacter, type Mesh } from '../core/mesher';
+import { colorMesh, meshCharacter, sameSurface, type Mesh } from '../core/mesher';
 import { withShortcut } from './dom';
 import { Panel } from './panel';
 import { ShortcutsDialog } from './shortcuts';
@@ -90,9 +90,15 @@ function scheduleRemesh(): void {
     const character = editor.character;
     const resolution = editor.isPreviewing ? Math.min(DRAG_RESOLUTION, fullResolution()) : fullResolution();
     if (meshed && meshed.character === character && meshed.resolution === resolution) return;
-    const start = performance.now();
-    const mesh = meshCharacter(character, resolution);
-    meshed = { character, resolution, mesh, ms: performance.now() - start };
+    // A change of colors alone keeps the surface: it is only colored again, at the detail it has,
+    // even while a color is being picked.
+    if (meshed && sameSurface(meshed.character, character) && (meshed.resolution === resolution || editor.isPreviewing)) {
+      meshed = { ...meshed, character, mesh: colorMesh(character, meshed.mesh) };
+    } else {
+      const start = performance.now();
+      meshed = { character, resolution, mesh: meshCharacter(character, resolution), ms: performance.now() - start };
+    }
+    const { mesh } = meshed;
     viewport?.setMesh(mesh);
     showStats();
   });

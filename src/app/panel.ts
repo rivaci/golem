@@ -127,6 +127,7 @@ export class Panel {
     fields.push(
       ...this.sizeFields(part.shape.kind),
       this.sliderField('Blend', 0, 0.4, (p) => p.blend, (_, blend) => ({ blend })),
+      this.colorField(),
       this.orderField(),
       this.checkboxField('Carve out of the parts above', (p) => p.carve, (carve) => ({ carve })),
       this.checkboxField('Mirror left/right', (p) => p.mirror, (mirror) => ({ mirror })),
@@ -263,6 +264,18 @@ export class Panel {
     });
     this.bindings.push({ input, output, read: (p) => format(read(p)) });
     return el('label', { className: 'field' }, el('span', {}, label), el('div', { className: 'slider' }, input, output));
+  }
+
+  /** Like a slider, the color previews while it is being picked, and records one step once chosen. */
+  private colorField(): HTMLElement {
+    const input = el('input', { type: 'color' });
+    input.addEventListener('input', () => this.editor.updateSelected({ color: input.value }, true));
+    input.addEventListener('change', () => {
+      this.editor.updateSelected({ color: input.value }, true);
+      this.editor.commitPreview();
+    });
+    this.bindings.push({ input, read: (p) => p.color });
+    return el('label', { className: 'field' }, el('span', {}, 'Color'), input);
   }
 
   private checkboxField(label: string, read: (p: Part) => boolean, patch: (value: boolean) => PartPatch): HTMLElement {

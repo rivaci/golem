@@ -10,18 +10,18 @@ const UNSIGNED_INT = 5125;
 const TRIANGLES = 4;
 
 /**
- * Packs a mesh into a binary glTF 2.0 file (.glb): one scene, one node, one mesh and a
- * clay-coloured material. The binary chunk holds the positions, the normals, then the indices.
+ * Packs a mesh into a binary glTF 2.0 file (.glb): one scene, one node, one mesh, colored per
+ * vertex, and a matte material. The binary chunk holds the positions, the normals, the colors,
+ * then the indices.
  */
 export function exportGlb(mesh: Mesh, name: string): Uint8Array<ArrayBuffer> {
   const vertexCount = mesh.positions.length / 3;
   if (vertexCount === 0 || mesh.indices.length === 0) {
     throw new Error('Nothing to export: the character is empty.');
   }
-  const positionBytes = mesh.positions.length * 4;
-  const normalBytes = mesh.normals.length * 4;
+  const vectorBytes = vertexCount * 3 * 4; // positions, normals and colors alike
   const indexBytes = mesh.indices.length * 4;
-  const binLength = positionBytes + normalBytes + indexBytes; // each block is a multiple of 4 bytes
+  const binLength = 3 * vectorBytes + indexBytes; // each block is a multiple of 4 bytes
   const { min, max } = extent(mesh.positions);
 
   const json = {
@@ -30,24 +30,27 @@ export function exportGlb(mesh: Mesh, name: string): Uint8Array<ArrayBuffer> {
     scenes: [{ name, nodes: [0] }],
     nodes: [{ name, mesh: 0 }],
     meshes: [
-      { name, primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: 0, mode: TRIANGLES }] },
-    ],
-    materials: [
       {
-        name: 'Clay',
-        pbrMetallicRoughness: { baseColorFactor: [0.72, 0.64, 0.55, 1], metallicFactor: 0, roughnessFactor: 0.85 },
+        name,
+        primitives: [{ attributes: { POSITION: 0, NORMAL: 1, COLOR_0: 2 }, indices: 3, material: 0, mode: TRIANGLES }],
       },
+    ],
+    // White, so that the vertex colors show as they are.
+    materials: [
+      { name: 'Clay', pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.85 } },
     ],
     buffers: [{ byteLength: binLength }],
     bufferViews: [
-      { buffer: 0, byteOffset: 0, byteLength: positionBytes, target: ARRAY_BUFFER },
-      { buffer: 0, byteOffset: positionBytes, byteLength: normalBytes, target: ARRAY_BUFFER },
-      { buffer: 0, byteOffset: positionBytes + normalBytes, byteLength: indexBytes, target: ELEMENT_ARRAY_BUFFER },
+      { buffer: 0, byteOffset: 0, byteLength: vectorBytes, target: ARRAY_BUFFER },
+      { buffer: 0, byteOffset: vectorBytes, byteLength: vectorBytes, target: ARRAY_BUFFER },
+      { buffer: 0, byteOffset: 2 * vectorBytes, byteLength: vectorBytes, target: ARRAY_BUFFER },
+      { buffer: 0, byteOffset: 3 * vectorBytes, byteLength: indexBytes, target: ELEMENT_ARRAY_BUFFER },
     ],
     accessors: [
       { bufferView: 0, componentType: FLOAT, count: vertexCount, type: 'VEC3', min, max },
       { bufferView: 1, componentType: FLOAT, count: vertexCount, type: 'VEC3' },
-      { bufferView: 2, componentType: UNSIGNED_INT, count: mesh.indices.length, type: 'SCALAR' },
+      { bufferView: 2, componentType: FLOAT, count: vertexCount, type: 'VEC3' },
+      { bufferView: 3, componentType: UNSIGNED_INT, count: mesh.indices.length, type: 'SCALAR' },
     ],
   };
   const jsonChunk = padTo4(new TextEncoder().encode(JSON.stringify(json)), 0x20);
@@ -71,6 +74,10 @@ export function exportGlb(mesh: Mesh, name: string): Uint8Array<ArrayBuffer> {
     offset += 4;
   }
   for (const value of mesh.normals) {
+    view.setFloat32(offset, value, true);
+    offset += 4;
+  }
+  for (const value of mesh.colors) {
     view.setFloat32(offset, value, true);
     offset += 4;
   }

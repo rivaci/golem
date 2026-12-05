@@ -1,24 +1,63 @@
 import type { Character } from './character';
+import { linearRgb } from './color';
 import { compileField, type Box, type ScalarField } from './field';
 
 /**
  * An indexed triangle mesh: x, y, z per vertex, a unit normal per vertex, and three vertex
  * indices per triangle, counter-clockwise when seen from outside.
  */
-export interface Mesh {
+export interface Surface {
   positions: Float32Array;
   normals: Float32Array;
   indices: Uint32Array;
 }
 
+/** A character's surface, with a color per vertex: red, green and blue in linear light, from 0 to 1. */
+export interface Mesh extends Surface {
+  colors: Float32Array;
+}
+
 export function emptyMesh(): Mesh {
-  return { positions: new Float32Array(0), normals: new Float32Array(0), indices: new Uint32Array(0) };
+  const none = new Float32Array(0);
+  return { positions: none, normals: none, colors: none, indices: new Uint32Array(0) };
 }
 
 /** The character's surface, with `resolution` grid cells along the longest side of its bounding box. */
 export function meshCharacter(character: Character, resolution: number): Mesh {
   const { field, bounds } = compileField(character);
-  return bounds ? polygonize(field, bounds, resolution) : emptyMesh();
+  return bounds ? colorMesh(character, polygonize(field, bounds, resolution)) : emptyMesh();
+}
+
+/**
+ * The character's colors on a surface meshed from it: each vertex mixes the colors of the parts
+ * with how much each makes the surface there (see CompiledField.weigh), so that colors fade into
+ * each other across a blend, and a hollow takes the color of the part that carves it.
+ */
+export function colorMesh(character: Character, surface: Surface): Mesh {
+  const { partIds, weigh } = compileField(character);
+  const colorOf = new Map(character.parts.map((part) => [part.id, linearRgb(part.color)]));
+  const palette = partIds.map((id) => colorOf.get(id)!);
+  const p = surface.positions;
+  const colors = new Float32Array(p.length);
+  for (let v = 0; v < p.length; v += 3) {
+    const { weights } = weigh(p[v], p[v + 1], p[v + 2]);
+    for (let i = 0; i < weights.length; i++) {
+      const [r, g, b] = palette[i];
+      colors[v] += weights[i] * r;
+      colors[v + 1] += weights[i] * g;
+      colors[v + 2] += weights[i] * b;
+    }
+  }
+  return { ...surface, colors };
+}
+
+/**
+ * Whether two characters make the same surface, and differ at most in their colors: the mesh of
+ * one then only needs new colors to show the other (see colorMesh).
+ */
+export function sameSurface(a: Character, b: Character): boolean {
+  const withoutColor = (part: Character['parts'][number]) => JSON.stringify({ ...part, color: '' });
+  return a.parts.length === b.parts.length && a.parts.every((part, i) => part === b.parts[i] || withoutColor(part) === withoutColor(b.parts[i]));
 }
 
 // The 12 edges of a grid cell, as pairs of corners. Corner c sits at offset
@@ -80,7 +119,7 @@ function joinsAC(a: number, b: number, c: number, d: number): boolean {
  * clean manifold (every edge shared by exactly two triangles, every vertex surrounded by one fan of
  * them), which 3D printing needs.
  */
-export function polygonize(field: ScalarField, bounds: Box, resolution: number): Mesh {
+export function polygonize(field: ScalarField, bounds: Box, resolution: number): Surface {
   const size = [0, 1, 2].map((i) => bounds.max[i] - bounds.min[i]);
   const longest = Math.max(...size);
   if (!(longest > 0) || !(resolution >= 1)) return emptyMesh();

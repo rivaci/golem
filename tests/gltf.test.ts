@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { starterCharacter } from '../src/core/character';
+import { DEFAULT_COLOR, starterCharacter } from '../src/core/character';
+import { linearRgb } from '../src/core/color';
 import { exportGlb } from '../src/core/gltf';
 import { emptyMesh, meshCharacter } from '../src/core/mesher';
 
@@ -44,7 +45,8 @@ describe('exportGlb', () => {
     expect(json.asset.version).toBe('2.0');
     expect(json.nodes[0].name).toBe('Golem');
     expect(json.buffers[0].byteLength).toBe(glb.binLength);
-    expect(json.accessors.map((a: { count: number }) => a.count)).toEqual([vertexCount, vertexCount, mesh.indices.length]);
+    expect(json.accessors.map((a: { count: number }) => a.count)).toEqual([vertexCount, vertexCount, vertexCount, mesh.indices.length]);
+    expect(json.meshes[0].primitives[0].attributes).toEqual({ POSITION: 0, NORMAL: 1, COLOR_0: 2 });
   });
 
   it('gives the exact bounds of the positions', () => {
@@ -56,12 +58,23 @@ describe('exportGlb', () => {
     }
   });
 
-  it('stores the positions, normals and indices where the buffer views say', () => {
-    const [positions, normals, indices] = glb.json.bufferViews;
+  it('stores the positions, normals, colors and indices where the buffer views say', () => {
+    const [positions, normals, colors, indices] = glb.json.bufferViews;
     expect(glb.bin.getFloat32(positions.byteOffset + 4, true)).toBe(mesh.positions[1]);
     expect(glb.bin.getFloat32(normals.byteOffset + 8, true)).toBe(mesh.normals[2]);
+    expect(glb.bin.getFloat32(colors.byteOffset + 12, true)).toBe(mesh.colors[3]);
     const last = mesh.indices.length - 1;
     expect(glb.bin.getUint32(indices.byteOffset + 4 * last, true)).toBe(mesh.indices[last]);
+  });
+
+  it('colors the mesh by its vertices alone, under a white material', () => {
+    expect(glb.json.materials[0].pbrMetallicRoughness.baseColorFactor).toEqual([1, 1, 1, 1]);
+    // The starter golem is clay all over.
+    const [r, g, b] = linearRgb(DEFAULT_COLOR);
+    const colors = glb.json.bufferViews[2];
+    expect(glb.bin.getFloat32(colors.byteOffset, true)).toBeCloseTo(r, 5);
+    expect(glb.bin.getFloat32(colors.byteOffset + 4, true)).toBeCloseTo(g, 5);
+    expect(glb.bin.getFloat32(colors.byteOffset + 8, true)).toBeCloseTo(b, 5);
   });
 
   it('refuses to export an empty mesh', () => {

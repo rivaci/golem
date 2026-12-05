@@ -105,7 +105,8 @@ export class Viewport {
 
     this.surface = new THREE.Mesh(
       new THREE.BufferGeometry(),
-      new THREE.MeshStandardMaterial({ color: 0xb59f86, roughness: 0.85, metalness: 0 }),
+      // The colors come from the mesh, one per vertex (in linear light, as Three.js mixes them).
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 }),
     );
     this.outline = new THREE.Mesh(
       new THREE.BufferGeometry(),
@@ -207,6 +208,7 @@ export class Viewport {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(mesh.colors, 3));
     geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
     const empty = mesh.indices.length === 0;
     if (!empty) geometry.computeBoundingSphere();

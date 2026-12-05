@@ -1,3 +1,4 @@
+import { isHexColor } from './color';
 import { isVec3, type Axis, type Vec3 } from './vec3';
 
 /** A capsule points anywhere through its two ends; the other shapes are placed by their center, aligned with the axes. */
@@ -28,7 +29,12 @@ export interface Part {
   hidden: boolean;
   /** Cannot be clicked or dragged in the 3D view, only edited from the panel. */
   locked: boolean;
+  /** Its color, as `#rrggbb`: it mixes with the colors of the parts it melts into, across the blend. */
+  color: string;
 }
+
+/** The color of a new part: clay. */
+export const DEFAULT_COLOR = '#b59f86';
 
 /** The fields of a part that an edit can change. */
 export type PartPatch = Partial<Omit<Part, 'id'>>;
@@ -58,7 +64,7 @@ export function starterCharacter(): Character {
 }
 
 function part(id: string, name: string, shape: Shape, blend: number, mirror: boolean): Part {
-  return { id, name, shape, blend, carve: false, mirror, hidden: false, locked: false };
+  return { id, name, shape, blend, carve: false, mirror, hidden: false, locked: false, color: DEFAULT_COLOR };
 }
 
 const NEW_SHAPES: Record<ShapeKind, Shape> = {
@@ -180,12 +186,14 @@ function parsePart(p: unknown, where: string, ids: Set<string>): Part {
   if (typeof p.name !== 'string') throw new Error(`${where} has no name.`);
   if (!isFiniteNumber(p.blend) || p.blend < 0) throw new Error(`${where}: blend must be a number ≥ 0.`);
   if (typeof p.mirror !== 'boolean') throw new Error(`${where}: mirror must be true or false.`);
-  // Files saved before parts could carve, or be hidden or locked, have none of these flags.
-  const { carve = false, hidden = false, locked = false } = p;
+  // Files saved before parts could carve, be hidden or locked, or have a color, have none of these.
+  const { carve = false, hidden = false, locked = false, color = DEFAULT_COLOR } = p;
   if (typeof carve !== 'boolean') throw new Error(`${where}: carve must be true or false.`);
   if (typeof hidden !== 'boolean') throw new Error(`${where}: hidden must be true or false.`);
   if (typeof locked !== 'boolean') throw new Error(`${where}: locked must be true or false.`);
-  return { ...part(p.id, p.name, parseShape(p.shape, where), p.blend, p.mirror), carve, hidden, locked };
+  if (!isHexColor(color)) throw new Error(`${where}: color must be written #rrggbb.`);
+  const shape = parseShape(p.shape, where);
+  return { ...part(p.id, p.name, shape, p.blend, p.mirror), carve, hidden, locked, color: color.toLowerCase() };
 }
 
 function parseShape(s: unknown, where: string): Shape {

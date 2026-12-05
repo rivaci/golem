@@ -1,6 +1,6 @@
-import type { Mesh } from '../src/core/mesher';
+import type { Surface } from '../src/core/mesher';
 
-export function triangleCount(mesh: Mesh): number {
+export function triangleCount(mesh: Surface): number {
   return mesh.indices.length / 3;
 }
 
@@ -8,7 +8,7 @@ export function triangleCount(mesh: Mesh): number {
  * True when the mesh is closed and consistently oriented: every edge is shared by exactly
  * two triangles, which run along it in opposite directions.
  */
-export function isClosed(mesh: Mesh): boolean {
+export function isClosed(mesh: Surface): boolean {
   const directed = new Set<string>();
   const { indices } = mesh;
   for (let t = 0; t < indices.length; t += 3) {
@@ -30,7 +30,7 @@ export function isClosed(mesh: Mesh): boolean {
  * (see isClosed), and every vertex surrounded by a single fan of triangles, rather than two surfaces
  * touching at that vertex.
  */
-export function isManifold(mesh: Mesh): boolean {
+export function isManifold(mesh: Surface): boolean {
   if (!isClosed(mesh)) return false;
   // Around each vertex, each of its triangles leads from one neighbor to the next.
   const next = new Map<number, Map<number, number>>();
@@ -57,7 +57,7 @@ export function isManifold(mesh: Mesh): boolean {
 }
 
 /** The enclosed volume, positive when the triangles face outwards. */
-export function volume(mesh: Mesh): number {
+export function volume(mesh: Surface): number {
   const { positions: p, indices } = mesh;
   let sum = 0;
   for (let t = 0; t < indices.length; t += 3) {
@@ -72,7 +72,7 @@ export function volume(mesh: Mesh): number {
 }
 
 /** The number of separate pieces in the mesh. */
-export function pieceCount(mesh: Mesh): number {
+export function pieceCount(mesh: Surface): number {
   const parent = Array.from({ length: mesh.positions.length / 3 }, (_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   for (let t = 0; t < mesh.indices.length; t += 3) {

@@ -317,6 +317,16 @@ input[type='range'] {
   width: 100%;
 }
 
+input[type='color'] {
+  width: 100%;
+  height: 30px;
+  padding: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
 output {
   text-align: right;
   font-variant-numeric: tabular-nums;
