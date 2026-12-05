@@ -217,3 +217,86 @@ describe('partAt', () => {
     expect(partAt(updatePart(c, 'part-1', { hidden: true }), [0, 0.5, 0])).toBe('part-2');
   });
 });
+
+describe('weigh', () => {
+  const sum = (weights: number[]) => weights.reduce((a, b) => a + b, 0);
+  const left: Shape = { kind: 'sphere', center: [-0.55, 0, 0], radius: 0.5 };
+  const right: Shape = { kind: 'sphere', center: [0.55, 0, 0], radius: 0.5 };
+
+  it('gives a single part all of the field, and the same distance', () => {
+    const { field, weigh, partIds } = compileField(withShapes({ shape: left }));
+    expect(partIds).toEqual(['part-1']);
+    expect(weigh(0, 0.3, 0)).toEqual({ distance: field(0, 0.3, 0), weights: [1] });
+  });
+
+  it('gives each part its own surface, away from the blends', () => {
+    const { weigh } = compileField(withShapes({ shape: left }, { shape: right, blend: 0.3 }));
+    expect(weigh(-1.05, 0, 0).weights).toEqual([1, 0]);
+    expect(weigh(1.05, 0, 0).weights).toEqual([0, 1]);
+  });
+
+  it('shares a blend half and half where both parts are as near', () => {
+    const { weigh } = compileField(withShapes({ shape: left }, { shape: right, blend: 0.3 }));
+    expect(weigh(0, 0.2, 0).weights[0]).toBeCloseTo(0.5);
+    expect(weigh(0, 0.2, 0).weights[1]).toBeCloseTo(0.5);
+  });
+
+  it('eases from one part to the next across a blend, without a jump', () => {
+    const { weigh } = compileField(withShapes({ shape: left }, { shape: right, blend: 0.3 }));
+    let previous = 0;
+    for (let x = -0.5; x <= 0.5; x += 0.002) {
+      const share = weigh(x, 0.3, 0).weights[1];
+      expect(share).toBeGreaterThanOrEqual(previous);
+      expect(share - previous).toBeLessThan(0.02);
+      previous = share;
+    }
+  });
+
+  it('gives a hollow to the part that carves it, and the rest to the part it is carved out of', () => {
+    const { weigh } = compileField(
+      withShapes({ shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 } }, { shape: { kind: 'sphere', center: [0.5, 0, 0], radius: 0.3 }, carve: true, blend: 0.05 }),
+    );
+    // The floor of the hollow, then the far side of the ball.
+    expect(weigh(0.2, 0, 0).weights).toEqual([0, 1]);
+    expect(weigh(-0.5, 0, 0).weights).toEqual([1, 0]);
+  });
+
+  it('gives the share of a mirrored copy to its part', () => {
+    const { weigh } = compileField(
+      withShapes({ shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.3 } }, { shape: { kind: 'sphere', center: [1, 0, 0], radius: 0.3 }, mirror: true }),
+    );
+    expect(weigh(-1.3, 0, 0).weights).toEqual([0, 1]);
+  });
+
+  it('leaves hidden parts out', () => {
+    const c = withShapes({ shape: left }, { shape: right });
+    const { partIds, weigh } = compileField(updatePart(c, 'part-1', { hidden: true }));
+    expect(partIds).toEqual(['part-2']);
+    expect(weigh(0.55, 0.5, 0).weights).toEqual([1]);
+  });
+
+  it('adds up to 1 and agrees with the field everywhere, with blends, carving and mirroring', () => {
+    const { field, weigh } = compileField(
+      withShapes(
+        { shape: { kind: 'capsule', a: [0, -0.4, 0], b: [0, 0.4, 0], radius: 0.3, radiusB: 0.2 } },
+        { shape: { kind: 'sphere', center: [0.3, 0.3, 0], radius: 0.2 }, blend: 0.15, mirror: true },
+        { shape: { kind: 'box', center: [0, 0, 0.3], size: [0.3, 0.1, 0.2], rounding: 0.02 }, blend: 0.1, carve: true },
+        { shape: { kind: 'torus', center: [0, -0.4, 0], axis: 'y', radius: 0.3, tube: 0.08 }, blend: 0.2 },
+      ),
+    );
+    for (let i = 0; i < 500; i++) {
+      // Points spread through the character and around it.
+      const [x, y, z] = [Math.sin(i * 1.7) * 0.7, Math.sin(i * 2.3) * 0.7, Math.sin(i * 3.1) * 0.7];
+      const { distance, weights } = weigh(x, y, z);
+      expect(distance).toBe(field(x, y, z));
+      expect(sum(weights)).toBeCloseTo(1, 12);
+      for (const w of weights) expect(w).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('gives no weight where no part adds to the surface', () => {
+    expect(compileField(createCharacter()).weigh(0, 0, 0)).toEqual({ distance: Infinity, weights: [] });
+    const onlyHollow = compileField(withShapes({ shape: left, carve: true }));
+    expect(onlyHollow.weigh(0, 0, 0)).toEqual({ distance: Infinity, weights: [0] });
+  });
+});

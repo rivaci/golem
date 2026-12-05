@@ -143,6 +143,17 @@ export function smoothMin(a: number, b: number, k: number): number {
 }
 
 /**
+ * How much of smoothMin(a, b, k) comes from b, from 0 to 1: half where a and b are equal, none
+ * (or all) once they are k apart. It eases in and out across the band, so that what is blended
+ * with it, such as colors, shows no edge.
+ */
+export function smoothMinMix(a: number, b: number, k: number): number {
+  const h = k > 0 ? Math.max(k - Math.abs(a - b), 0) / k : 0;
+  const m = h * h * 0.5;
+  return a < b ? m : 1 - m;
+}
+
+/**
  * Smooth maximum, the other side of smoothMin: never below max(a, b), nor more than k / 4 above
  * it. smoothMax(d, -c, k) carves the shape at distance c out of the one at distance d, with a
  * rounded rim k wide.

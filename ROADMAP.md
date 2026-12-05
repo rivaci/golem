@@ -33,7 +33,7 @@ leaves older files as they are. Changing what an existing field means needs
 - [x] `M` More shapes: ellipsoid, rounded box, torus
 - [x] `M` Tapered capsule (a different radius at each end), for limbs and fingers
 - [x] `M` Carving parts, subtracted with a smooth difference (eye sockets, mouths)
-- [ ] `M` Let the field tell how much each part contributes at a point, not only the distance
+- [x] `M` Let the field tell how much each part contributes at a point, not only the distance
 - [ ] `M` A color per part, blended into vertex colors and exported to glTF (needs the item above)
 - [ ] `M` A material per part: roughness, metalness and a few presets (clay, stone, metal, skin), blended like the colors. glTF has no roughness or metalness per vertex, so the export splits the mesh by the material that prevails, while the colors stay blended (needs the item above)
 - [ ] `M` Patterns made by code for each material: noise, cells and warped stripes, named after MaterialX's 3D patterns. Computed at each vertex and exported to glTF as vertex colors, so no UVs are needed, but no detail is finer than a grid cell (needs the item above)

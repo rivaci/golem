@@ -1,5 +1,5 @@
 import type { Character, Shape } from './character';
-import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus, smoothMax, smoothMin } from './sdf';
+import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus, smoothMax, smoothMin, smoothMinMix } from './sdf';
 import { mirrorX, type Vec3 } from './vec3';
 
 export type ScalarField = (x: number, y: number, z: number) => number;
@@ -21,16 +21,53 @@ interface Primitive {
   copyBlend: number;
 }
 
+/** A character's field, ready to be sampled. */
+export interface CompiledField {
+  field: ScalarField;
+  /** A box that contains the surface, or null when there is nothing to show. */
+  bounds: Box | null;
+  /** The visible parts, in list order: the order of the weights `weigh` gives. */
+  partIds: string[];
+  /**
+   * The field at a point, and how much each visible part makes it there: weights from 0 to 1 that
+   * add up to 1, or are all 0 where no part adds to the surface. Across a blend, they ease from one
+   * part to the next; a hollow belongs to the part that carves it.
+   */
+  weigh(x: number, y: number, z: number): { distance: number; weights: number[] };
+}
+
 /**
  * The whole character as one signed distance field: the visible parts, in list order, each melted
  * into the previous ones with its own blend, or carved out of them (a mirrored part is first melted
- * into its copy). Also returns a box that contains the surface, or null when there is nothing to show.
+ * into its copy).
  */
-export function compileField(character: Character): { field: ScalarField; bounds: Box | null } {
+export function compileField(character: Character): CompiledField {
   const prims = primitives(character);
+  const partIds = prims.map((prim) => prim.partId);
+  // The same steps as `field` below, which leaves the weights out to mesh faster.
+  const weigh = (x: number, y: number, z: number) => {
+    const weights = new Array<number>(prims.length).fill(0);
+    let d = Infinity;
+    for (let i = 0; i < prims.length; i++) {
+      const prim = prims[i];
+      const distance = primitiveDistance(prim, x, y, z);
+      // This part's share of the result; the parts before it keep the rest, in proportion.
+      let share: number;
+      if (prim.carve) {
+        share = smoothMinMix(-d, distance, prim.blend); // see smoothMax
+        d = smoothMax(d, -distance, prim.blend);
+      } else {
+        share = smoothMinMix(d, distance, prim.blend);
+        d = smoothMin(d, distance, prim.blend);
+      }
+      for (let j = 0; j < i; j++) weights[j] *= 1 - share;
+      weights[i] = share;
+    }
+    return { distance: d, weights };
+  };
   // Carving only takes away: the surface lies within the parts that add, and there is none without them.
   const adding = prims.filter((prim) => !prim.carve);
-  if (adding.length === 0) return { field: () => Infinity, bounds: null };
+  if (adding.length === 0) return { field: () => Infinity, bounds: null, partIds, weigh };
   const field: ScalarField = (x, y, z) => {
     let d = Infinity;
     for (let i = 0; i < prims.length; i++) {
@@ -40,7 +77,7 @@ export function compileField(character: Character): { field: ScalarField; bounds
     }
     return d;
   };
-  return { field, bounds: boundsOf(adding) };
+  return { field, bounds: boundsOf(adding), partIds, weigh };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus, smoothMax, smoothMin } from '../src/core/sdf';
+import { sdBox, sdCapsule, sdEllipsoid, sdSphere, sdTorus, smoothMax, smoothMin, smoothMinMix } from '../src/core/sdf';
 import type { Vec3 } from '../src/core/vec3';
 
 describe('sdSphere', () => {
@@ -190,5 +190,38 @@ describe('smoothMax', () => {
       expect(smoothMax(x, y, k)).toBeGreaterThanOrEqual(m);
       expect(smoothMax(x, y, k)).toBeLessThanOrEqual(m + k / 4 + 1e-12);
     }
+  });
+});
+
+describe('smoothMinMix', () => {
+  it('takes half from each where the distances are equal', () => {
+    expect(smoothMinMix(0.2, 0.2, 0.4)).toBeCloseTo(0.5);
+  });
+
+  it('takes nothing, or everything, from b once the distances are k apart', () => {
+    expect(smoothMinMix(0, 0.4, 0.4)).toBe(0);
+    expect(smoothMinMix(0.4, 0, 0.4)).toBe(1);
+  });
+
+  it('takes from the nearer one only when k is 0, as the plain minimum does', () => {
+    expect(smoothMinMix(0, 0.01, 0)).toBe(0);
+    expect(smoothMinMix(0.01, 0, 0)).toBe(1);
+  });
+
+  it('shares between a and b, whatever their order', () => {
+    for (const [x, y] of [[0.1, 0.3], [-0.2, 0.05], [0.25, 0.2]]) {
+      expect(smoothMinMix(x, y, 0.4) + smoothMinMix(y, x, 0.4)).toBeCloseTo(1);
+    }
+  });
+
+  it('eases from a to b, without a jump, as b gets nearer', () => {
+    let previous = 0;
+    for (let b = 0.5; b >= -0.5; b -= 0.001) {
+      const mix = smoothMinMix(0, b, 0.4);
+      expect(mix).toBeGreaterThanOrEqual(previous);
+      expect(mix - previous).toBeLessThan(0.01);
+      previous = mix;
+    }
+    expect(previous).toBe(1);
   });
 });
