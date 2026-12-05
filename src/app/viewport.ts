@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Part } from '../core/character';
+import { changeSpeed, FLY_KEYS, FLY_SPEED, flyDirection, turn } from '../core/fly';
 import { handlesOf, type HandleKey } from '../core/handles';
 import type { Mesh } from '../core/mesher';
 import type { Vec3 } from '../core/vec3';
@@ -14,6 +15,19 @@ export interface ViewportEvents {
   onHandleMove(key: HandleKey, position: Vec3): void;
   /** The drag is over. */
   onHandleRelease(): void;
+  /** The wheel changed the flying speed, now `speed` units per second. */
+  onFlySpeedChange(speed: number): void;
+}
+
+/** A flight through the view, while the right button is held (see Viewport.startFlight). */
+interface Flight {
+  yaw: number;
+  pitch: number;
+  /** The movement keys held down, by KeyboardEvent.code. */
+  keys: Set<string>;
+  /** How far the orbit's center was from the camera when the flight began. */
+  distance: number;
+  lastFrame: number;
 }
 
 const ACCENT = 0xc0643b;
@@ -66,6 +80,8 @@ export class Viewport {
   private dragging = false;
   private pressedAt: { x: number; y: number } | null = null;
   private renderQueued = false;
+  private flight: Flight | null = null;
+  private flySpeed = FLY_SPEED.start;
 
   constructor(container: HTMLElement, events: ViewportEvents) {
     this.container = container;
@@ -98,6 +114,8 @@ export class Viewport {
     this.camera.position.set(2.4, 1.7, 3.4);
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbit.target.set(0, 0.95, 0);
+    // The right button flies (see startFlight), so panning moves to the middle button (or Shift + drag).
+    this.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };
     this.orbit.update();
     this.orbit.addEventListener('change', () => this.requestRender());
 
@@ -117,10 +135,50 @@ export class Viewport {
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointerdown', (e) => {
-      // A press on the gizmo is a drag, never a click.
-      this.pressedAt = this.gizmo.axis === null ? { x: e.clientX, y: e.clientY } : null;
+      if (e.button === 2) this.startFlight(e);
+      // Only the left button picks, and a press on the gizmo is a drag, never a click.
+      this.pressedAt = e.button === 0 && this.gizmo.axis === null ? { x: e.clientX, y: e.clientY } : null;
     });
+    canvas.addEventListener('pointermove', (e) => {
+      const flight = this.flight;
+      if (!flight) return;
+      // The right button can be let go while another one is still held: that is no pointerup.
+      if (!(e.buttons & 2)) {
+        this.endFlight();
+        return;
+      }
+      Object.assign(flight, turn(flight.yaw, flight.pitch, e.movementX, e.movementY));
+      this.camera.quaternion.setFromEuler(new THREE.Euler(flight.pitch, flight.yaw, 0, 'YXZ'));
+    });
+    canvas.addEventListener('pointercancel', () => this.endFlight());
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.flight) return;
+        e.preventDefault();
+        this.flySpeed = changeSpeed(this.flySpeed, e.deltaY);
+        this.events.onFlySpeedChange(this.flySpeed);
+      },
+      { passive: false },
+    );
+    // The right button flies: it never opens the browser's menu.
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    // While flying, the movement keys only move: they neither type into the panel nor trigger
+    // shortcuts. With Ctrl, Alt or Cmd, they are shortcuts again (Ctrl+D still duplicates).
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (!this.flight || e.ctrlKey || e.metaKey || e.altKey || !Object.hasOwn(FLY_KEYS, e.code)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.flight.keys.add(e.code);
+      },
+      true,
+    );
+    window.addEventListener('keyup', (e) => this.flight?.keys.delete(e.code));
+    window.addEventListener('blur', () => this.endFlight());
     canvas.addEventListener('pointerup', (e) => {
+      if (e.button === 2) this.endFlight();
       const start = this.pressedAt;
       this.pressedAt = null;
       if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) <= CLICK_TOLERANCE) this.click(e);
@@ -197,6 +255,50 @@ export class Viewport {
     }
     const surfaceHit = this.surface.visible ? this.raycaster.intersectObject(this.surface, false)[0] : undefined;
     this.events.onPick(surfaceHit ? surfaceHit.point.toArray() : null);
+  }
+
+  /**
+   * The right button is down: until it is let go, the mouse turns the view and the movement keys
+   * (see FLY_KEYS) move the camera, at a speed the wheel sets.
+   */
+  private startFlight(event: PointerEvent): void {
+    const angles = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
+    const flight: Flight = {
+      yaw: angles.y,
+      pitch: angles.x,
+      keys: new Set(),
+      distance: this.camera.position.distanceTo(this.orbit.target),
+      lastFrame: performance.now(),
+    };
+    this.flight = flight;
+    this.orbit.enabled = false;
+    this.renderer.domElement.setPointerCapture(event.pointerId);
+    requestAnimationFrame((now) => this.fly(flight, now));
+  }
+
+  /** One frame of a flight: moves the camera for the time since the last frame, and draws. */
+  private fly(flight: Flight, now: number): void {
+    if (this.flight !== flight) return; // the flight is over
+    // A slow frame never makes the camera jump far.
+    const seconds = Math.min(Math.max(now - flight.lastFrame, 0) / 1000, 0.1);
+    flight.lastFrame = now;
+    const direction = new THREE.Vector3(...flyDirection(flight.keys, flight.yaw, flight.pitch));
+    this.camera.position.addScaledVector(direction, this.flySpeed * seconds);
+    this.renderer.render(this.scene, this.camera);
+    requestAnimationFrame((next) => this.fly(flight, next));
+  }
+
+  /** The right button is up: the orbit carries on around a point straight ahead of the camera. */
+  private endFlight(): void {
+    const flight = this.flight;
+    if (!flight) return;
+    this.flight = null;
+    // As far ahead as the orbit's center was before the flight, so that zooming feels the same.
+    const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    this.orbit.target.copy(this.camera.position).addScaledVector(ahead, flight.distance);
+    this.orbit.enabled = !this.dragging;
+    this.orbit.update();
+    this.requestRender();
   }
 
   /** Puts the gizmo on one handle and highlights it. */

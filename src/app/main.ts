@@ -43,6 +43,7 @@ function startViewport(): Viewport | null {
         if (part) editor.updateSelected({ shape: moveHandle(part.shape, key, position) }, true);
       },
       onHandleRelease: () => editor.commitPreview(),
+      onFlySpeedChange: (speed) => showMessage(`Flying at ${Number(speed.toPrecision(2))} units per second.`),
     });
   } catch (error) {
     console.error(error);
