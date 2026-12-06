@@ -41,17 +41,12 @@ export function meshCharacter(character: Character, resolution: number): Mesh {
 }
 
 /**
- * Paints a surface meshed from the character with its colors and materials, by how much each part
- * makes the surface at each vertex (see CompiledField.weigh). Each vertex mixes the colors of the
- * parts, so that they fade into each other across a blend, and a hollow takes the color of the part
- * that carves it. A triangle takes the material that prevails at its vertices: glTF cannot vary a
- * material across a surface, only from one set of triangles to the next.
+ * Paints a surface meshed from the character with its colors (see painterOf) and materials. A
+ * triangle takes the material that prevails at its vertices: glTF cannot vary a material across a
+ * surface, only from one set of triangles to the next.
  */
 export function paintMesh(character: Character, surface: Surface): Mesh {
-  const { partIds, weigh } = compileField(character);
-  const partById = new Map(character.parts.map((part) => [part.id, part]));
-  const parts = partIds.map((id) => partById.get(id)!);
-  const paints = parts.map(paintOf);
+  const { parts, weigh, mix } = painterOf(character);
   // Parts with the same roughness and metalness share a material.
   const materials: Material[] = [];
   const materialOf = parts.map((part) => {
@@ -64,17 +59,41 @@ export function paintMesh(character: Character, surface: Surface): Mesh {
   // How much each material makes the surface at each vertex, when there is more than one.
   const shares = new Float32Array(materials.length > 1 ? vertexCount * materials.length : 0);
   for (let v = 0; v < vertexCount; v++) {
-    const { weights } = weigh(p[3 * v], p[3 * v + 1], p[3 * v + 2]);
-    for (let i = 0; i < weights.length; i++) {
-      if (weights[i] === 0) continue; // a pattern takes some work to draw
-      const [r, g, b] = paints[i](p[3 * v], p[3 * v + 1], p[3 * v + 2]);
-      colors[3 * v] += weights[i] * r;
-      colors[3 * v + 1] += weights[i] * g;
-      colors[3 * v + 2] += weights[i] * b;
-      if (shares.length > 0) shares[v * materials.length + materialOf[i]] += weights[i];
-    }
+    const weights = weigh(p[3 * v], p[3 * v + 1], p[3 * v + 2]);
+    colors.set(mix(weights, p[3 * v], p[3 * v + 1], p[3 * v + 2]), 3 * v);
+    if (shares.length === 0) continue;
+    for (let i = 0; i < weights.length; i++) shares[v * materials.length + materialOf[i]] += weights[i];
   }
   return { ...surface, colors, ...groupByMaterial(surface.indices, materials, shares) };
+}
+
+/**
+ * How to paint the character's surface: `weigh` tells how much each visible part makes the surface
+ * at a point (see CompiledField.weigh), and `mix` mixes the parts' own colors at a point by such
+ * weights, in linear light. The colors of the parts fade into each other across a blend, and a
+ * hollow takes the color of the part that carves it.
+ */
+export function painterOf(character: Character): {
+  parts: Part[];
+  weigh(x: number, y: number, z: number): number[];
+  mix(weights: ArrayLike<number>, x: number, y: number, z: number): Vec3;
+} {
+  const field = compileField(character);
+  const partById = new Map(character.parts.map((part) => [part.id, part]));
+  const parts = field.partIds.map((id) => partById.get(id)!);
+  const paints = parts.map(paintOf);
+  const mix = (weights: ArrayLike<number>, x: number, y: number, z: number) => {
+    const color: Vec3 = [0, 0, 0];
+    for (let i = 0; i < weights.length; i++) {
+      if (weights[i] === 0) continue; // a pattern takes some work to draw
+      const [r, g, b] = paints[i](x, y, z);
+      color[0] += weights[i] * r;
+      color[1] += weights[i] * g;
+      color[2] += weights[i] * b;
+    }
+    return color;
+  };
+  return { parts, weigh: (x, y, z) => field.weigh(x, y, z).weights, mix };
 }
 
 /**

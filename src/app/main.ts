@@ -1,4 +1,5 @@
 import './style.css';
+import { bakeTexture } from '../core/bake';
 import {
   createCharacter,
   parseCharacter,
@@ -23,6 +24,8 @@ import {
   type Keymap,
 } from '../core/keymap';
 import { meshCharacter, paintMesh, sameSurface, type Mesh } from '../core/mesher';
+import { encodePng } from '../core/png';
+import { unwrap } from '../core/unwrap';
 import { withShortcut } from './dom';
 import { Panel } from './panel';
 import { ShortcutsDialog } from './shortcuts';
@@ -243,10 +246,15 @@ const actions: Record<string, () => void> = {
     download(serializeCharacter(character), `${fileName(character.name)}.golem.json`, 'application/json');
     showMessage('Saved.');
   },
-  export: () => {
+  export: async () => {
     try {
       const { character } = editor;
-      download(exportGlb(finalMesh(), character.name), `${fileName(character.name)}.glb`, 'model/gltf-binary');
+      // Baking the texture takes a second or so: the message shows first.
+      showMessage('Exporting…');
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+      const mesh = unwrap(finalMesh());
+      const texture = await encodePng(bakeTexture(character, mesh));
+      download(exportGlb(mesh, character.name, texture), `${fileName(character.name)}.glb`, 'model/gltf-binary');
       showMessage('Exported.');
     } catch (error) {
       showMessage((error as Error).message, true);

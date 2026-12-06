@@ -21,3 +21,9 @@ export function shade(hex: string, factor: number): string {
   const channels = [1, 3, 5].map((i) => Math.round(Math.min(parseInt(hex.slice(i, i + 2), 16) * factor, 255)));
   return `#${channels.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
+
+/** A channel in linear light, from 0 to 1, as images store it: a byte in sRGB. */
+export function srgbByte(c: number): number {
+  const s = c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+  return Math.round(Math.min(Math.max(s, 0), 1) * 255);
+}

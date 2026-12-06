@@ -96,6 +96,7 @@ describe('unwrap', () => {
     const image = coverage(u, size, (t) => charts[t]);
     // Texels of different charts are never closer than the gutter (less one texel, for the rounding of their edges).
     const reach = gutter - 2;
+    let tooClose = 0;
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const here = image[y * size + x];
@@ -105,11 +106,12 @@ describe('unwrap', () => {
             const [nx, ny] = [x + dx, y + dy];
             if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
             const there = image[ny * size + nx];
-            if (there > 0) expect(there).toBe(here);
+            if (there > 0 && there !== here) tooClose++;
           }
         }
       }
     }
+    expect(tooClose).toBe(0);
   });
 
   it('squeezes no triangle by more than 2', () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_COLOR, starterCharacter, updatePart } from '../src/core/character';
-import { linearRgb } from '../src/core/color';
+import { starterCharacter, updatePart } from '../src/core/character';
 import { exportGlb } from '../src/core/gltf';
 import { emptyMesh, meshCharacter } from '../src/core/mesher';
+import { unwrap } from '../src/core/unwrap';
 
 /** Splits a .glb file into its header, its JSON and its binary chunk. */
 function readGlb(bytes: Uint8Array) {
@@ -24,8 +24,10 @@ function readGlb(bytes: Uint8Array) {
 }
 
 describe('exportGlb', () => {
-  const mesh = meshCharacter(starterCharacter(), 32);
-  const bytes = exportGlb(mesh, 'Golem');
+  const mesh = unwrap(meshCharacter(starterCharacter(), 32));
+  // Any bytes will do: exportGlb stores the image as it is. Five of them need padding to 4.
+  const texture = Uint8Array.from([137, 80, 78, 71, 13]);
+  const bytes = exportGlb(mesh, 'Golem', texture);
   const glb = readGlb(bytes);
   const vertexCount = mesh.positions.length / 3;
 
@@ -46,7 +48,8 @@ describe('exportGlb', () => {
     expect(json.nodes[0].name).toBe('Golem');
     expect(json.buffers[0].byteLength).toBe(glb.binLength);
     expect(json.accessors.map((a: { count: number }) => a.count)).toEqual([vertexCount, vertexCount, vertexCount, mesh.indices.length]);
-    expect(json.meshes[0].primitives[0].attributes).toEqual({ POSITION: 0, NORMAL: 1, COLOR_0: 2 });
+    expect(json.meshes[0].primitives[0].attributes).toEqual({ POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 });
+    expect(json.accessors[2].type).toBe('VEC2');
   });
 
   it('gives the exact bounds of the positions', () => {
@@ -58,37 +61,41 @@ describe('exportGlb', () => {
     }
   });
 
-  it('stores the positions, normals, colors and indices where the buffer views say', () => {
-    const [positions, normals, colors, indices] = glb.json.bufferViews;
+  it('stores the positions, normals, places in the texture and indices where the buffer views say', () => {
+    const [positions, normals, uvs, indices] = glb.json.bufferViews;
     expect(glb.bin.getFloat32(positions.byteOffset + 4, true)).toBe(mesh.positions[1]);
     expect(glb.bin.getFloat32(normals.byteOffset + 8, true)).toBe(mesh.normals[2]);
-    expect(glb.bin.getFloat32(colors.byteOffset + 12, true)).toBe(mesh.colors[3]);
+    expect(glb.bin.getFloat32(uvs.byteOffset + 12, true)).toBe(mesh.uvs[3]);
     const last = mesh.indices.length - 1;
     expect(glb.bin.getUint32(indices.byteOffset + 4 * last, true)).toBe(mesh.indices[last]);
   });
 
-  it('colors the mesh by its vertices alone, under a white material', () => {
-    expect(glb.json.materials[0].pbrMetallicRoughness.baseColorFactor).toEqual([1, 1, 1, 1]);
-    // The starter golem is clay all over.
-    const [r, g, b] = linearRgb(DEFAULT_COLOR);
-    const colors = glb.json.bufferViews[2];
-    expect(glb.bin.getFloat32(colors.byteOffset, true)).toBeCloseTo(r, 5);
-    expect(glb.bin.getFloat32(colors.byteOffset + 4, true)).toBeCloseTo(g, 5);
-    expect(glb.bin.getFloat32(colors.byteOffset + 8, true)).toBeCloseTo(b, 5);
+  it('colors the mesh with its texture alone, under a white material', () => {
+    const { json, bin } = glb;
+    expect(json.materials[0].pbrMetallicRoughness).toMatchObject({ baseColorFactor: [1, 1, 1, 1], baseColorTexture: { index: 0 } });
+    expect(json.textures).toEqual([{ source: 0, sampler: 0 }]);
+    expect(json.images).toEqual([{ bufferView: 4, mimeType: 'image/png' }]);
+    const image = json.bufferViews[4];
+    expect(image.byteLength).toBe(texture.length);
+    expect(image.target).toBeUndefined();
+    expect(new Uint8Array(bin.buffer, bin.byteOffset + image.byteOffset, image.byteLength)).toEqual(texture);
+    // Vertex colors would tint the texture.
+    expect(json.meshes[0].primitives[0].attributes.COLOR_0).toBeUndefined();
   });
 
   it('writes a primitive for each material, sharing the vertices', () => {
     // The head is metal, the arms a material of their own.
     let golem = updatePart(starterCharacter(), 'part-2', { roughness: 0.3, metalness: 1 });
     golem = updatePart(golem, 'part-3', { roughness: 0.5, metalness: 0.2 });
-    const m = meshCharacter(golem, 32);
-    const { json, bin } = readGlb(exportGlb(m, 'Golem'));
+    const m = unwrap(meshCharacter(golem, 32));
+    const { json, bin } = readGlb(exportGlb(m, 'Golem', texture));
     expect(json.materials.map((x: { name: string }) => x.name)).toEqual(['Clay', 'Metal', 'Custom']);
     expect(json.materials[1].pbrMetallicRoughness).toMatchObject({ metallicFactor: 1, roughnessFactor: 0.3 });
     const primitives = json.meshes[0].primitives;
     expect(primitives).toHaveLength(3);
     m.materials.forEach(({ start, count }, i) => {
-      expect(primitives[i]).toMatchObject({ attributes: { POSITION: 0, NORMAL: 1, COLOR_0: 2 }, material: i });
+      expect(primitives[i]).toMatchObject({ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, material: i });
+      expect(json.materials[i].pbrMetallicRoughness.baseColorTexture).toEqual({ index: 0 });
       const accessor = json.accessors[primitives[i].indices];
       expect(accessor).toMatchObject({ bufferView: 3, byteOffset: 4 * start, count });
       const at = json.bufferViews[3].byteOffset + accessor.byteOffset;
@@ -98,6 +105,6 @@ describe('exportGlb', () => {
   });
 
   it('refuses to export an empty mesh', () => {
-    expect(() => exportGlb(emptyMesh(), 'Nothing')).toThrow(/Nothing to export/);
+    expect(() => exportGlb(unwrap(emptyMesh()), 'Nothing', texture)).toThrow(/Nothing to export/);
   });
 });

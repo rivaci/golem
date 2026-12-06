@@ -39,7 +39,7 @@ leaves older files as they are. Changing what an existing field means needs
 - [x] `M` Patterns made by code for each part: noise, cells and warped stripes, after MaterialX's fractal3d and worleynoise3d. Computed at each vertex and exported to glTF as vertex colors, so no UVs are needed, but no detail is finer than a grid cell (needs the item above)
 - [ ] `L` Fine patterns, finer than a grid cell (needs the item above), in three steps:
   - [x] `M` Unwrap the mesh into UVs: charts of triangles that face the same way, flattened and packed into a square
-  - [ ] `M` Bake the colors and patterns into a PNG texture for the glTF export (KTX 2.0 later) (needs the step above)
+  - [x] `M` Bake the colors and patterns into a PNG texture for the glTF export (KTX 2.0 later) (needs the step above)
   - [ ] `M` Draw the patterns per pixel in the 3D view, with bumps
 
 ## 2. Mesh quality and speed
