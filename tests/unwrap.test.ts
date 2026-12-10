@@ -8,8 +8,12 @@ import { unwrap, type UnwrappedMesh } from '../src/core/unwrap';
 const ball: ScalarField = (x, y, z) => sdSphere(x, y, z, [0, 0, 0], 1);
 const box: Box = { min: [-1, -1, -1], max: [1, 1, 1] };
 /** A ball, painted plainly: unwrap only needs a mesh. */
-const ballMesh: Mesh = { ...polygonize(ball, box, 24), colors: new Float32Array(0), materials: [] };
-const golem = updatePart(starterCharacter(), 'part-2', { roughness: 0.3, metalness: 1 });
+const ballMesh: Mesh = { ...polygonize(ball, box, 24), colors: new Float32Array(0), materials: [], patterned: [], patternWeights: new Float32Array(0) };
+const golem = updatePart(starterCharacter(), 'part-2', {
+  roughness: 0.3,
+  metalness: 1,
+  pattern: { kind: 'cells', color: '#000000', scale: 0.1, relief: 0.5 },
+});
 const golemMesh = meshCharacter(golem, 48);
 
 /** How many triangles cover each texel center of a `size` by `size` image, strictly inside. */
@@ -67,9 +71,13 @@ describe('unwrap', () => {
       });
       expect(u.materials).toBe(m.materials);
     }
-    // The golem's colors come along.
+    // The golem's colors and pattern weights come along.
     const [, u] = unwrapped[1];
-    u.sources.forEach((source, v) => expect(u.colors[3 * v + 1]).toBe(golemMesh.colors[3 * source + 1]));
+    expect(u.patterned).toBe(golemMesh.patterned);
+    u.sources.forEach((source, v) => {
+      expect(u.colors[3 * v + 1]).toBe(golemMesh.colors[3 * source + 1]);
+      expect(u.patternWeights[v]).toBe(golemMesh.patternWeights[source]);
+    });
   });
 
   it('splits vertices only along seams', () => {
@@ -155,6 +163,8 @@ describe('unwrap', () => {
       colors: new Float32Array(positions.length),
       indices: Uint32Array.from(indices),
       materials: [],
+      patterned: [],
+      patternWeights: new Float32Array(0),
     };
     const u = unwrap(ramp);
     expect(coverage(u, 512).includes(-1)).toBe(false);

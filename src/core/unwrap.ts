@@ -122,9 +122,9 @@ export function unwrap(mesh: Mesh, layout: TextureLayout = DEFAULT_LAYOUT): Unwr
       }
     }
   });
-  const pick = (values: Float32Array) => {
-    const picked = new Float32Array(sources.length * 3);
-    sources.forEach((source, v) => picked.set(values.subarray(3 * source, 3 * source + 3), 3 * v));
+  const pick = (values: Float32Array, size = 3) => {
+    const picked = new Float32Array(sources.length * size);
+    sources.forEach((source, v) => picked.set(values.subarray(size * source, size * source + size), size * v));
     return picked;
   };
   return {
@@ -133,6 +133,8 @@ export function unwrap(mesh: Mesh, layout: TextureLayout = DEFAULT_LAYOUT): Unwr
     colors: pick(mesh.colors),
     indices: out,
     materials: mesh.materials,
+    patterned: mesh.patterned,
+    patternWeights: pick(mesh.patternWeights, mesh.patterned.length),
     uvs: Float32Array.from(uvs),
     sources: Uint32Array.from(sources),
   };

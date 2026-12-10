@@ -21,17 +21,30 @@ export interface MaterialGroup extends Material {
   count: number;
 }
 
-/** A character's surface, painted: a color per vertex, and a material per triangle. */
+/**
+ * A character's surface, painted: a color per vertex, and a material per triangle. The patterns of
+ * the first parts that have one are left out of the colors, for the 3D view to draw at each pixel.
+ */
 export interface Mesh extends Surface {
   /** Red, green and blue per vertex, in linear light, from 0 to 1. */
   colors: Float32Array;
   /** The materials, each with the triangles where it prevails, which come one material after the other. */
   materials: MaterialGroup[];
+  /** The parts whose patterns the colors leave out: at most PIXEL_PATTERNS, in list order. */
+  patterned: Part[];
+  /** How much each part of `patterned` makes the surface at each vertex: `patterned.length` weights per vertex. */
+  patternWeights: Float32Array;
 }
+
+/**
+ * How many parts can have their patterns drawn at each pixel by the 3D view, which needs a weight
+ * for each at every vertex. The patterns of any further parts are mixed into the vertex colors.
+ */
+export const PIXEL_PATTERNS = 16;
 
 export function emptyMesh(): Mesh {
   const none = new Float32Array(0);
-  return { positions: none, normals: none, colors: none, indices: new Uint32Array(0), materials: [] };
+  return { positions: none, normals: none, colors: none, indices: new Uint32Array(0), materials: [], patterned: [], patternWeights: none };
 }
 
 /** The character's surface, with `resolution` grid cells along the longest side of its bounding box. */
@@ -41,12 +54,16 @@ export function meshCharacter(character: Character, resolution: number): Mesh {
 }
 
 /**
- * Paints a surface meshed from the character with its colors (see painterOf) and materials. A
- * triangle takes the material that prevails at its vertices: glTF cannot vary a material across a
- * surface, only from one set of triangles to the next.
+ * Paints a surface meshed from the character with its colors (see painterOf), but for the patterns
+ * left to the 3D view (see Mesh), and its materials. A triangle takes the material that prevails at
+ * its vertices: glTF cannot vary a material across a surface, only from one set of triangles to the
+ * next.
  */
 export function paintMesh(character: Character, surface: Surface): Mesh {
-  const { parts, weigh, mix } = painterOf(character);
+  const { parts, weigh } = painterOf(character);
+  const patterned = parts.filter((part) => part.pattern).slice(0, PIXEL_PATTERNS);
+  const slotOf = parts.map((part) => patterned.indexOf(part));
+  const paints = parts.map((part, i) => paintOf(slotOf[i] >= 0 ? { ...part, pattern: null } : part));
   // Parts with the same roughness and metalness share a material.
   const materials: Material[] = [];
   const materialOf = parts.map((part) => {
@@ -58,13 +75,20 @@ export function paintMesh(character: Character, surface: Surface): Mesh {
   const colors = new Float32Array(p.length);
   // How much each material makes the surface at each vertex, when there is more than one.
   const shares = new Float32Array(materials.length > 1 ? vertexCount * materials.length : 0);
+  const patternWeights = new Float32Array(vertexCount * patterned.length);
   for (let v = 0; v < vertexCount; v++) {
     const weights = weigh(p[3 * v], p[3 * v + 1], p[3 * v + 2]);
-    colors.set(mix(weights, p[3 * v], p[3 * v + 1], p[3 * v + 2]), 3 * v);
-    if (shares.length === 0) continue;
-    for (let i = 0; i < weights.length; i++) shares[v * materials.length + materialOf[i]] += weights[i];
+    for (let i = 0; i < weights.length; i++) {
+      if (weights[i] === 0) continue; // a pattern takes some work to draw
+      const [r, g, b] = paints[i](p[3 * v], p[3 * v + 1], p[3 * v + 2]);
+      colors[3 * v] += weights[i] * r;
+      colors[3 * v + 1] += weights[i] * g;
+      colors[3 * v + 2] += weights[i] * b;
+      if (shares.length > 0) shares[v * materials.length + materialOf[i]] += weights[i];
+      if (slotOf[i] >= 0) patternWeights[v * patterned.length + slotOf[i]] = weights[i];
+    }
   }
-  return { ...surface, colors, ...groupByMaterial(surface.indices, materials, shares) };
+  return { ...surface, colors, ...groupByMaterial(surface.indices, materials, shares), patterned, patternWeights };
 }
 
 /**
@@ -106,13 +130,18 @@ export function paintOf(part: Part): (x: number, y: number, z: number) => Vec3 {
   const { pattern } = part;
   if (!pattern) return () => color;
   const second = linearRgb(pattern.color);
-  const [ax, ay, az] = part.shape.kind === 'capsule' ? part.shape.a : part.shape.center;
+  const [ax, ay, az] = patternAnchor(part);
   const s = 1 / pattern.scale;
   return (x, y, z) => {
     const across = part.mirror && (ax < 0 ? x > 0 : x < 0);
     const t = patternValue(pattern.kind, ((across ? -x : x) - ax) * s, (y - ay) * s, (z - az) * s);
     return [color[0] + (second[0] - color[0]) * t, color[1] + (second[1] - color[1]) * t, color[2] + (second[2] - color[2]) * t];
   };
+}
+
+/** Where a part's pattern is drawn from: its center, or a capsule's end a (see paintOf). */
+export function patternAnchor(part: Part): Vec3 {
+  return part.shape.kind === 'capsule' ? part.shape.a : part.shape.center;
 }
 
 /**

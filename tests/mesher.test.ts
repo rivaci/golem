@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addPart, createCharacter, DEFAULT_COLOR, starterCharacter, updatePart, type Part, type Pattern, type Shape } from '../src/core/character';
 import { compileField, type Box, type ScalarField } from '../src/core/field';
-import { meshCharacter, paintMesh, paintOf, polygonize, sameSurface, type Mesh, type Surface } from '../src/core/mesher';
+import { meshCharacter, paintMesh, paintOf, PIXEL_PATTERNS, polygonize, sameSurface, type Mesh, type Surface } from '../src/core/mesher';
 import { DEFAULT_MATERIAL } from '../src/core/materials';
 import type { Vec3 } from '../src/core/vec3';
 import { sdCapsule, sdSphere } from '../src/core/sdf';
@@ -316,11 +316,12 @@ describe('patterns', () => {
     const { character, id } = addPart(createCharacter(), 'sphere');
     return updatePart(character, id, { shape: { kind: 'sphere', center, radius: 0.3 }, blend: 0, color: '#ffffff', pattern, mirror });
   };
-  const black: Pattern = { kind: 'noise', color: '#000000', scale: 0.1 };
+  const black: Pattern = { kind: 'noise', color: '#000000', scale: 0.1, relief: 0.5 };
 
   it('mixes the part’s color with the pattern’s, differently from place to place', () => {
-    const m = meshCharacter(ball([0, 0, 0], black), 40);
-    const greys = vertexColors(m).map(([r, g, b]) => {
+    const paint = paintOf(ball([0, 0, 0], black).parts[0]);
+    const greys = Array.from({ length: 200 }, (_, i) => {
+      const [r, g, b] = paint(Math.sin(i) * 0.3, Math.cos(i * 1.7) * 0.3, ((i % 13) - 6) * 0.05);
       // White and black mixed: a grey, from black to white.
       expect(g).toBeCloseTo(r, 5);
       expect(b).toBeCloseTo(r, 5);
@@ -328,6 +329,42 @@ describe('patterns', () => {
       return r;
     });
     expect(Math.max(...greys) - Math.min(...greys)).toBeGreaterThan(0.5);
+  });
+
+  it('leaves the patterns out of the vertex colors, with the weights the 3D view needs to draw them', () => {
+    // A patterned ball melted into a plain one.
+    let c = ball([-0.2, 0, 0], black);
+    const added = addPart(c, 'sphere');
+    c = updatePart(added.character, added.id, { shape: { kind: 'sphere', center: [0.2, 0, 0], radius: 0.3 }, blend: 0.2, color: '#ff0000' });
+    const m = meshCharacter(c, 40);
+    expect(m.patterned).toEqual([c.parts[0]]);
+    expect(m.patternWeights.length).toBe(m.positions.length / 3);
+    const weigh = compileField(c).weigh;
+    vertexColors(m).forEach(([r, g, b], v) => {
+      // White fading into red, with no black from the pattern.
+      expect(r).toBeCloseTo(1, 5);
+      expect(g).toBeCloseTo(b, 5);
+      const { weights } = weigh(m.positions[3 * v], m.positions[3 * v + 1], m.positions[3 * v + 2]);
+      expect(m.patternWeights[v]).toBeCloseTo(weights[0], 5);
+    });
+    const shares = [...m.patternWeights];
+    expect(Math.min(...shares)).toBeLessThan(0.01);
+    expect(Math.max(...shares)).toBeGreaterThan(0.99);
+  });
+
+  it('mixes into the vertex colors the patterns of parts past the ones the 3D view draws', () => {
+    let c = createCharacter();
+    for (let i = 0; i <= PIXEL_PATTERNS; i++) {
+      const added = addPart(c, 'sphere');
+      const shape: Shape = { kind: 'sphere', center: [i * 0.4, 0, 0], radius: 0.15 };
+      c = updatePart(added.character, added.id, { shape, blend: 0, color: '#ffffff', pattern: black });
+    }
+    const m = meshCharacter(c, 120);
+    expect(m.patterned).toEqual(c.parts.slice(0, PIXEL_PATTERNS));
+    // Only the last ball, beyond the others, has grey vertices.
+    const greyXs = vertexColors(m).flatMap(([r], v) => (r < 0.99 ? [m.positions[3 * v]] : []));
+    expect(greyXs.length).toBeGreaterThan(10);
+    expect(Math.min(...greyXs)).toBeGreaterThan(PIXEL_PATTERNS * 0.4 - 0.2);
   });
 
   it('moves the pattern with the part', () => {
@@ -364,7 +401,7 @@ describe('sameSurface', () => {
   it('tells when only colors, materials or patterns changed', () => {
     expect(sameSurface(golem, updatePart(golem, 'part-2', { color: '#3a7bd5' }))).toBe(true);
     expect(sameSurface(golem, updatePart(golem, 'part-2', { roughness: 0.3, metalness: 1 }))).toBe(true);
-    expect(sameSurface(golem, updatePart(golem, 'part-2', { pattern: { kind: 'cells', color: '#000000', scale: 0.1 } }))).toBe(true);
+    expect(sameSurface(golem, updatePart(golem, 'part-2', { pattern: { kind: 'cells', color: '#000000', scale: 0.1, relief: 0.5 } }))).toBe(true);
   });
 
   it('tells when the surface changed', () => {

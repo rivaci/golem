@@ -49,10 +49,17 @@ export interface Pattern {
   kind: PatternKind;
   color: string;
   scale: number;
+  /**
+   * How deep the pattern's color sinks into the surface, from 0 (flat) to 1 (a quarter of the
+   * pattern's size), which the 3D view shows by shading the surface as if it did.
+   */
+  relief: number;
 }
 
 /** How large a new pattern's features are, in units: a fist is about 0.1. */
 export const DEFAULT_PATTERN_SCALE = 0.15;
+/** How deep a new pattern sinks, and one read from a file saved before patterns had relief. */
+export const DEFAULT_RELIEF = 0.5;
 
 /**
  * The pattern a part gets when `kind` is picked for it: its own changed to that kind, or a new one
@@ -60,7 +67,8 @@ export const DEFAULT_PATTERN_SCALE = 0.15;
  */
 export function choosePattern(part: Part, kind: PatternKind | null): Pattern | null {
   if (kind === null) return null;
-  return part.pattern ? { ...part.pattern, kind } : { kind, color: shade(part.color, 0.6), scale: DEFAULT_PATTERN_SCALE };
+  if (part.pattern) return { ...part.pattern, kind };
+  return { kind, color: shade(part.color, 0.6), scale: DEFAULT_PATTERN_SCALE, relief: DEFAULT_RELIEF };
 }
 
 /** The color of a new part: clay. */
@@ -248,7 +256,9 @@ function parsePattern(p: unknown, where: string): Pattern {
   }
   if (!isHexColor(p.color)) throw new Error(`${where}: pattern color must be written #rrggbb.`);
   if (!isFiniteNumber(p.scale) || p.scale <= 0) throw new Error(`${where}: pattern scale must be a number > 0.`);
-  return { kind: p.kind as PatternKind, color: p.color.toLowerCase(), scale: p.scale };
+  const relief = p.relief ?? DEFAULT_RELIEF;
+  if (!isFiniteNumber(relief) || relief < 0 || relief > 1) throw new Error(`${where}: pattern relief must be a number from 0 to 1.`);
+  return { kind: p.kind as PatternKind, color: p.color.toLowerCase(), scale: p.scale, relief };
 }
 
 function parseShape(s: unknown, where: string): Shape {

@@ -301,7 +301,7 @@ export class Panel {
     return el('label', { className: 'field' }, el('span', {}, label), input);
   }
 
-  /** A pattern made by code, and once there is one, its color and the size of its features. */
+  /** A pattern made by code, and once there is one, its color, the size of its features and its relief. */
   private patternFields(part: Part): HTMLElement[] {
     const select = el(
       'select',
@@ -323,6 +323,7 @@ export class Panel {
       ...fields,
       this.colorField('Pattern color', (p) => p.pattern!.color, (p, color) => withPattern(p, { color })),
       this.sliderField('Pattern size', 0.02, 0.6, (p) => p.pattern!.scale, (p, scale) => withPattern(p, { scale })),
+      this.sliderField('Relief', 0, 1, (p) => p.pattern!.relief, (p, relief) => withPattern(p, { relief })),
     ];
   }
 

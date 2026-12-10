@@ -61,7 +61,7 @@ describe('bakeTexture', () => {
     const ball: Partial<Part> = {
       shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 },
       color: '#c08040',
-      pattern: { kind: 'stripes', color: '#203060', scale: 0.05 },
+      pattern: { kind: 'stripes', color: '#203060', scale: 0.05, relief: 0.5 },
     };
     const character = withParts(ball);
     const mesh = unwrap(meshCharacter(character, 16), layout);
@@ -69,14 +69,18 @@ describe('bakeTexture', () => {
     const paint = paintOf(character.parts[0]);
     const points = texelPoints(mesh, layout.size);
     expect(points.size).toBeGreaterThan(5000);
+    // The colors at the vertices, which vertex colors could only blend.
+    const corners = Float32Array.from({ length: mesh.positions.length }, (_, i) => {
+      const v = Math.floor(i / 3);
+      return paint(mesh.positions[3 * v], mesh.positions[3 * v + 1], mesh.positions[3 * v + 2])[i % 3];
+    });
     let worst = 0;
     let unlikeVertices = 0;
     for (const [at, point] of points) {
       const [x, y, z] = interpolate(mesh.positions, point);
       const expected = paint(x, y, z).map(srgbByte);
       worst = Math.max(worst, difference(texel(pixels, at), expected));
-      // Vertex colors would only blend the corners' colors.
-      if (difference(expected, interpolate(mesh.colors, point).map(srgbByte)) > 20) unlikeVertices++;
+      if (difference(expected, interpolate(corners, point).map(srgbByte)) > 20) unlikeVertices++;
     }
     expect(worst).toBeLessThanOrEqual(1);
     expect(unlikeVertices / points.size).toBeGreaterThan(0.2);
@@ -100,7 +104,7 @@ describe('bakeTexture', () => {
     const character = withParts({
       shape: { kind: 'sphere', center: [0, 0, 0], radius: 0.5 },
       color: '#c08040',
-      pattern: { kind: 'cells', color: '#203060', scale: 0.1 },
+      pattern: { kind: 'cells', color: '#203060', scale: 0.1, relief: 0.5 },
     });
     const mesh = unwrap(meshCharacter(character, 16), layout);
     const { pixels } = bakeTexture(character, mesh, layout);

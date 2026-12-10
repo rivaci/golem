@@ -9,6 +9,7 @@ import { handlesOf, type HandleKey } from '../core/handles';
 import { defaultKeymap, flyActionFor, type FlyAction, type Keymap } from '../core/keymap';
 import type { Mesh } from '../core/mesher';
 import type { Vec3 } from '../core/vec3';
+import { PixelPatterns } from './patternShader';
 
 export interface ViewportEvents {
   /** The user clicked the surface (at `point`) or the empty background (null). */
@@ -73,6 +74,8 @@ export class Viewport {
   private readonly orbit: OrbitControls;
   private readonly gizmo: TransformControls;
   private readonly surface: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>;
+  /** The patterns the surface's materials draw at each pixel. */
+  private readonly patterns = new PixelPatterns();
   private readonly outline: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly handleGroup = new THREE.Group();
   private readonly handles = new Map<HandleKey, THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>>();
@@ -215,15 +218,19 @@ export class Viewport {
     geometry.setAttribute('color', new THREE.BufferAttribute(mesh.colors, 3));
     geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
     mesh.materials.forEach(({ start, count }, m) => geometry.addGroup(start, count, m));
+    this.patterns.update(mesh, geometry);
     const empty = mesh.indices.length === 0;
     if (!empty) geometry.computeBoundingSphere();
     this.surface.geometry.dispose();
     this.surface.geometry = geometry;
     for (const material of this.surface.material) material.dispose();
-    // The colors come from the mesh, one per vertex (in linear light, as Three.js mixes them).
-    this.surface.material = mesh.materials.map(
-      ({ roughness, metalness }) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness }),
-    );
+    // The colors come from the mesh, one per vertex (in linear light, as Three.js mixes them), and
+    // the patterns are drawn over them at each pixel.
+    this.surface.material = mesh.materials.map(({ roughness, metalness }) => {
+      const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness });
+      this.patterns.apply(material);
+      return material;
+    });
     this.surface.visible = !empty;
     this.requestRender();
   }
