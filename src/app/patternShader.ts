@@ -1,10 +1,8 @@
 import * as THREE from 'three';
+import { reliefDepth } from '../core/character';
 import { linearRgb } from '../core/color';
 import { patternAnchor, PIXEL_PATTERNS, type Mesh } from '../core/mesher';
 import { PATTERN_KINDS } from '../core/patterns';
-
-/** How deep a pattern of relief 1 sinks its color into the surface, as a share of its size (see Pattern.relief). */
-const RELIEF_DEPTH = 0.25;
 
 /**
  * Draws the patterns that the mesh's vertex colors leave out (see Mesh.patterned) at each pixel,
@@ -50,7 +48,7 @@ export class PixelPatterns {
       u.patternInverseScale.value[k] = 1 / pattern.scale;
       u.patternMirror.value[k] = part.mirror ? 1 : 0;
       u.patternColor.value[k].set(second[0] - own[0], second[1] - own[1], second[2] - own[2]);
-      u.patternDepth.value[k] = pattern.relief * RELIEF_DEPTH * pattern.scale;
+      u.patternDepth.value[k] = reliefDepth(pattern);
     });
   }
 

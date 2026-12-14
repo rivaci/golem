@@ -41,7 +41,7 @@ leaves older files as they are. Changing what an existing field means needs
   - [x] `M` Unwrap the mesh into UVs: charts of triangles that face the same way, flattened and packed into a square
   - [x] `M` Bake the colors and patterns into a PNG texture for the glTF export (KTX 2.0 later) (needs the step above)
   - [x] `M` Draw the patterns per pixel in the 3D view, with bumps
-- [ ] `M` Bake the patterns' relief into a normal map for the glTF export, which shows them flat for now (needs the item above)
+- [x] `M` Bake the patterns' relief into a normal map for the glTF export (needs the item above)
 
 ## 2. Mesh quality and speed
 

@@ -81,6 +81,31 @@ describe('exportGlb', () => {
     expect(new Uint8Array(bin.buffer, bin.byteOffset + image.byteOffset, image.byteLength)).toEqual(texture);
     // Vertex colors would tint the texture.
     expect(json.meshes[0].primitives[0].attributes.COLOR_0).toBeUndefined();
+    // No relief, so no normal map, nor tangents for it.
+    expect(json.materials[0].normalTexture).toBeUndefined();
+    expect(json.meshes[0].primitives[0].attributes.TANGENT).toBeUndefined();
+  });
+
+  it('adds the normal map and the tangents it is drawn along, when there is one', () => {
+    const normalTexture = Uint8Array.from([137, 80, 78, 71, 13, 10]);
+    const { json, bin } = readGlb(exportGlb(mesh, 'Golem', texture, normalTexture));
+    expect(json.materials[0].normalTexture).toEqual({ index: 1 });
+    expect(json.textures).toEqual([
+      { source: 0, sampler: 0 },
+      { source: 1, sampler: 0 },
+    ]);
+    const image = json.bufferViews[json.images[1].bufferView];
+    expect(new Uint8Array(bin.buffer, bin.byteOffset + image.byteOffset, image.byteLength)).toEqual(normalTexture);
+    const tangent = json.accessors[json.meshes[0].primitives[0].attributes.TANGENT];
+    expect(tangent).toMatchObject({ componentType: 5126, count: vertexCount, type: 'VEC4' });
+    const tangents = json.bufferViews[tangent.bufferView];
+    expect(tangents.byteLength).toBe(vertexCount * 16);
+    expect(bin.getFloat32(tangents.byteOffset + 4 * 7, true)).toBe(mesh.tangents[7]);
+    // Every block of the binary chunk starts on a multiple of 4 bytes, and fits in it.
+    for (const view of json.bufferViews) {
+      expect(view.byteOffset % 4).toBe(0);
+      expect(view.byteOffset + view.byteLength).toBeLessThanOrEqual(json.buffers[0].byteLength);
+    }
   });
 
   it('writes a primitive for each material, sharing the vertices', () => {

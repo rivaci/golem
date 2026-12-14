@@ -1,5 +1,5 @@
 import './style.css';
-import { bakeTexture } from '../core/bake';
+import { bakeTextures } from '../core/bake';
 import {
   createCharacter,
   parseCharacter,
@@ -249,12 +249,14 @@ const actions: Record<string, () => void> = {
   export: async () => {
     try {
       const { character } = editor;
-      // Baking the texture takes a second or so: the message shows first.
+      // Baking the textures takes a second or so: the message shows first.
       showMessage('Exporting…');
       await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
       const mesh = unwrap(finalMesh());
-      const texture = await encodePng(bakeTexture(character, mesh));
-      download(exportGlb(mesh, character.name, texture), `${fileName(character.name)}.glb`, 'model/gltf-binary');
+      const { color, normal } = bakeTextures(character, mesh);
+      const texture = await encodePng(color);
+      const normalTexture = normal && (await encodePng(normal));
+      download(exportGlb(mesh, character.name, texture, normalTexture), `${fileName(character.name)}.glb`, 'model/gltf-binary');
       showMessage('Exported.');
     } catch (error) {
       showMessage((error as Error).message, true);

@@ -1,4 +1,5 @@
 import type { Mesh } from './mesher';
+import { cross, dot, normalize, scale, sub, type Vec3 } from './vec3';
 
 /**
  * A mesh unwrapped for a texture: each vertex has a place in the texture, and vertices are split
@@ -10,6 +11,12 @@ export interface UnwrappedMesh extends Mesh {
   uvs: Float32Array;
   /** The vertex of the mesh that each vertex comes from. */
   sources: Uint32Array;
+  /**
+   * x, y, z and w per vertex, as glTF's TANGENT: the way u grows along the surface, square to the
+   * normal, and a sign w such that cross(normal, tangent) * w points the way v shrinks, up the
+   * image. A normal map is drawn in these directions (see bakeTextures).
+   */
+  tangents: Float32Array;
 }
 
 /** The texture the mesh is unwrapped for: its width and height in texels, and how many to leave between charts. */
@@ -127,7 +134,7 @@ export function unwrap(mesh: Mesh, layout: TextureLayout = DEFAULT_LAYOUT): Unwr
     sources.forEach((source, v) => picked.set(values.subarray(size * source, size * source + size), size * v));
     return picked;
   };
-  return {
+  const unwrapped = {
     positions: pick(mesh.positions),
     normals: pick(mesh.normals),
     colors: pick(mesh.colors),
@@ -138,6 +145,54 @@ export function unwrap(mesh: Mesh, layout: TextureLayout = DEFAULT_LAYOUT): Unwr
     uvs: Float32Array.from(uvs),
     sources: Uint32Array.from(sources),
   };
+  return { ...unwrapped, tangents: tangentsOf(unwrapped) };
+}
+
+/** Each triangle's dP/du and dP/dv: how far along the surface a step of u, or of v, goes. Null for a triangle flat in the texture. */
+export function triangleFrame(mesh: Pick<UnwrappedMesh, 'positions' | 'uvs' | 'indices'>, t: number): [Vec3, Vec3] | null {
+  const { positions: p, uvs, indices } = mesh;
+  const [a, b, c] = [indices[3 * t], indices[3 * t + 1], indices[3 * t + 2]];
+  const [du1, dv1, du2, dv2] = [uvs[2 * b] - uvs[2 * a], uvs[2 * b + 1] - uvs[2 * a + 1], uvs[2 * c] - uvs[2 * a], uvs[2 * c + 1] - uvs[2 * a + 1]];
+  const r = du1 * dv2 - du2 * dv1;
+  if (r === 0) return null;
+  const dpdu: Vec3 = [0, 0, 0];
+  const dpdv: Vec3 = [0, 0, 0];
+  for (let k = 0; k < 3; k++) {
+    const [e1, e2] = [p[3 * b + k] - p[3 * a + k], p[3 * c + k] - p[3 * a + k]];
+    dpdu[k] = (e1 * dv2 - e2 * dv1) / r;
+    dpdv[k] = (e2 * du1 - e1 * du2) / r;
+  }
+  return [dpdu, dpdv];
+}
+
+/** The tangents of an unwrapped mesh (see UnwrappedMesh.tangents), from the triangles round each vertex. */
+function tangentsOf(mesh: Omit<UnwrappedMesh, 'tangents'>): Float32Array {
+  const vertexCount = mesh.positions.length / 3;
+  // dP/du, then dP/dv, summed over the triangles round each vertex. They all lie in one chart, which
+  // is flattened along one axis, so they nearly agree.
+  const sums = new Float64Array(vertexCount * 6);
+  for (let t = 0; t < mesh.indices.length / 3; t++) {
+    const frame = triangleFrame(mesh, t);
+    if (!frame) continue;
+    for (let corner = 0; corner < 3; corner++) {
+      const v = mesh.indices[3 * t + corner];
+      for (let k = 0; k < 3; k++) {
+        sums[6 * v + k] += frame[0][k];
+        sums[6 * v + 3 + k] += frame[1][k];
+      }
+    }
+  }
+  const tangents = new Float32Array(vertexCount * 4);
+  for (let v = 0; v < vertexCount; v++) {
+    const n: Vec3 = [mesh.normals[3 * v], mesh.normals[3 * v + 1], mesh.normals[3 * v + 2]];
+    const dpdu: Vec3 = [sums[6 * v], sums[6 * v + 1], sums[6 * v + 2]];
+    const dpdv: Vec3 = [sums[6 * v + 3], sums[6 * v + 4], sums[6 * v + 5]];
+    // Square to the normal; any direction square to it where u does not grow along the surface.
+    let tangent = normalize(sub(dpdu, scale(n, dot(n, dpdu))));
+    if (!tangent) tangent = normalize(cross(n, Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]))!;
+    tangents.set([...tangent, dot(cross(n, tangent), dpdv) > 0 ? -1 : 1], 4 * v);
+  }
+  return tangents;
 }
 
 /** A triangle's normal, as long as twice its area. */

@@ -3,7 +3,8 @@ import { starterCharacter, updatePart } from '../src/core/character';
 import type { Box, ScalarField } from '../src/core/field';
 import { emptyMesh, meshCharacter, polygonize, type Mesh } from '../src/core/mesher';
 import { sdSphere } from '../src/core/sdf';
-import { unwrap, type UnwrappedMesh } from '../src/core/unwrap';
+import { triangleFrame, unwrap, type UnwrappedMesh } from '../src/core/unwrap';
+import { cross, dot, scale, type Vec3 } from '../src/core/vec3';
 
 const ball: ScalarField = (x, y, z) => sdSphere(x, y, z, [0, 0, 0], 1);
 const box: Box = { min: [-1, -1, -1], max: [1, 1, 1] };
@@ -169,6 +170,32 @@ describe('unwrap', () => {
     const u = unwrap(ramp);
     expect(coverage(u, 512).includes(-1)).toBe(false);
     expect(new Set(chartOf(u)).size).toBeGreaterThan(1);
+  });
+
+  it('gives each vertex a tangent along u, square to its normal, with a sign that points up the image', () => {
+    for (const [, u] of unwrapped) {
+      const vector = (values: Float32Array, size: number, v: number): Vec3 => [values[size * v], values[size * v + 1], values[size * v + 2]];
+      let wrong = 0;
+      for (let v = 0; v < u.uvs.length / 2; v++) {
+        const tangent = vector(u.tangents, 4, v);
+        if (Math.abs(Math.hypot(...tangent) - 1) > 1e-5) wrong++;
+        if (Math.abs(dot(tangent, vector(u.normals, 3, v))) > 1e-5) wrong++;
+        if (Math.abs(u.tangents[4 * v + 3]) !== 1) wrong++;
+      }
+      for (let t = 0; t < u.indices.length / 3; t++) {
+        const frame = triangleFrame(u, t);
+        if (!frame) continue;
+        for (let corner = 0; corner < 3; corner++) {
+          const v = u.indices[3 * t + corner];
+          const tangent = vector(u.tangents, 4, v);
+          const bitangent = scale(cross(vector(u.normals, 3, v), tangent), u.tangents[4 * v + 3]);
+          // Along u, and the bitangent against v, which runs down the image.
+          if (dot(tangent, frame[0]) <= 0) wrong++;
+          if (dot(bitangent, frame[1]) >= 0) wrong++;
+        }
+      }
+      expect(wrong).toBe(0);
+    }
   });
 
   it('unwraps an empty mesh into nothing', () => {

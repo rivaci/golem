@@ -1,4 +1,4 @@
-import type { Character, Part } from './character';
+import { reliefDepth, type Character, type Part } from './character';
 import { linearRgb } from './color';
 import { compileField, type Box, type ScalarField } from './field';
 import type { Material } from './materials';
@@ -100,22 +100,29 @@ export function paintMesh(character: Character, surface: Surface): Mesh {
 export function painterOf(character: Character): {
   parts: Part[];
   weigh(x: number, y: number, z: number): number[];
-  mix(weights: ArrayLike<number>, x: number, y: number, z: number): Vec3;
+  /** Also the height of the surface that the patterns' relief makes there: 0, or below where they sink. */
+  mix(weights: ArrayLike<number>, x: number, y: number, z: number): { color: Vec3; height: number };
 } {
   const field = compileField(character);
   const partById = new Map(character.parts.map((part) => [part.id, part]));
   const parts = field.partIds.map((id) => partById.get(id)!);
-  const paints = parts.map(paintOf);
+  const colors = parts.map((part) => linearRgb(part.color));
+  const seconds = parts.map((part) => (part.pattern ? linearRgb(part.pattern.color) : null));
+  const values = parts.map(patternAt);
+  const depths = parts.map((part) => (part.pattern ? reliefDepth(part.pattern) : 0));
   const mix = (weights: ArrayLike<number>, x: number, y: number, z: number) => {
     const color: Vec3 = [0, 0, 0];
+    let height = 0;
     for (let i = 0; i < weights.length; i++) {
-      if (weights[i] === 0) continue; // a pattern takes some work to draw
-      const [r, g, b] = paints[i](x, y, z);
-      color[0] += weights[i] * r;
-      color[1] += weights[i] * g;
-      color[2] += weights[i] * b;
+      const w = weights[i];
+      if (w === 0) continue; // a pattern takes some work to draw
+      const value = values[i];
+      const t = value ? value(x, y, z) : 0;
+      const [own, second] = [colors[i], seconds[i] ?? colors[i]];
+      for (let k = 0; k < 3; k++) color[k] += w * (own[k] + (second[k] - own[k]) * t);
+      height -= w * depths[i] * t;
     }
-    return color;
+    return { color, height };
   };
   return { parts, weigh: (x, y, z) => field.weigh(x, y, z).weights, mix };
 }
@@ -127,15 +134,24 @@ export function painterOf(character: Character): {
  */
 export function paintOf(part: Part): (x: number, y: number, z: number) => Vec3 {
   const color = linearRgb(part.color);
+  const value = patternAt(part);
+  if (!value) return () => color;
+  const second = linearRgb(part.pattern!.color);
+  return (x, y, z) => {
+    const t = value(x, y, z);
+    return [color[0] + (second[0] - color[0]) * t, color[1] + (second[1] - color[1]) * t, color[2] + (second[2] - color[2]) * t];
+  };
+}
+
+/** A part's pattern's value at each point, drawn as paintOf says, or null for a part without one. */
+function patternAt(part: Part): ((x: number, y: number, z: number) => number) | null {
   const { pattern } = part;
-  if (!pattern) return () => color;
-  const second = linearRgb(pattern.color);
+  if (!pattern) return null;
   const [ax, ay, az] = patternAnchor(part);
   const s = 1 / pattern.scale;
   return (x, y, z) => {
     const across = part.mirror && (ax < 0 ? x > 0 : x < 0);
-    const t = patternValue(pattern.kind, ((across ? -x : x) - ax) * s, (y - ay) * s, (z - az) * s);
-    return [color[0] + (second[0] - color[0]) * t, color[1] + (second[1] - color[1]) * t, color[2] + (second[2] - color[2]) * t];
+    return patternValue(pattern.kind, ((across ? -x : x) - ax) * s, (y - ay) * s, (z - az) * s);
   };
 }
 

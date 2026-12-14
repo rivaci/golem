@@ -60,6 +60,13 @@ export interface Pattern {
 export const DEFAULT_PATTERN_SCALE = 0.15;
 /** How deep a new pattern sinks, and one read from a file saved before patterns had relief. */
 export const DEFAULT_RELIEF = 0.5;
+/** How deep a pattern of relief 1 sinks its color, as a share of the size of its features. */
+const RELIEF_DEPTH = 0.25;
+
+/** How deep a pattern sinks its color into the surface where its value is 1, in units. */
+export function reliefDepth(pattern: Pattern): number {
+  return pattern.relief * RELIEF_DEPTH * pattern.scale;
+}
 
 /**
  * The pattern a part gets when `kind` is picked for it: its own changed to that kind, or a new one
